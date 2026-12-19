@@ -273,6 +273,10 @@
       <div id="presupBody"></div>
     </div>
     <div class="card">
+      <h2>Tendencia (últimos 6 meses)</h2>
+      <div id="tendencia"></div>
+    </div>
+    <div class="card">
       <h2>Por categoría (gastos y pagos)</h2>
       <div id="byCat"></div>
     </div>
@@ -284,6 +288,20 @@
       <button class="chip on" data-f="todos">Todos</button>
       <button class="chip" data-f="ingreso">Ingresos</button>
       <button class="chip" data-f="gasto">Gastos</button>
+    </div>
+    <div class="card" style="padding:12px">
+      <input type="text" id="movBuscar" placeholder="🔎 Buscar por categoría o nota…" style="margin-bottom:8px">
+      <div class="row2">
+        <select id="movOrigen"></select>
+        <select id="movRango">
+          <option value="mes">Este mes</option>
+          <option value="todo">Todo</option>
+          <option value="rango">Rango…</option>
+        </select>
+      </div>
+      <div class="row2" id="movRangoFld" style="display:none;margin-top:8px">
+        <input type="date" id="movDesde"><input type="date" id="movHasta">
+      </div>
     </div>
     <div class="card" id="movList"></div>
   </section>
@@ -314,6 +332,7 @@
     <div class="seg" id="metasSeg">
       <button data-s="ahorro" class="on">🎯 Ahorro</button>
       <button data-s="deudas">💳 Deudas</button>
+      <button data-s="patrimonio">📊 Patrimonio</button>
     </div>
     <div id="paneAhorro">
       <div class="card" id="metasHead" style="display:none">
@@ -334,6 +353,16 @@
       </div>
       <div id="deudasList"></div>
       <button class="btn ghost" id="addDeuda" style="margin-top:4px">+ Nueva deuda</button>
+    </div>
+    <div id="paneP" style="display:none">
+      <div class="card">
+        <div class="balance"><div class="lbl">Patrimonio neto</div><div class="amt" id="patNeto">$0</div></div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="t">💰 Activos</div><div class="v in" id="patAct">$0</div></div>
+        <div class="kpi"><div class="t">📉 Pasivos</div><div class="v ex" id="patPas">$0</div></div>
+      </div>
+      <div class="card"><h2>Distribución de tu dinero</h2><div id="patDist"></div></div>
     </div>
   </section>
 
@@ -476,6 +505,8 @@
     </div>
     <label class="fld"><span>Fecha máxima para cumplir (opcional)</span>
       <input type="date" id="gFecha"></label>
+    <label class="fld"><span>Rendimiento anual % (opcional)</span>
+      <input type="number" inputmode="decimal" id="gTasa" placeholder="Ej: 10" step="any"></label>
     <div id="abonosBox"></div>
     <div class="sheetbtns">
       <button class="btn ghost" id="metaCancel">Cancelar</button>
@@ -635,8 +666,12 @@
     <label class="fld"><span>Ícono</span><div id="hEmojiRow" class="emojirow"></div></label>
     <label class="fld"><span>Color</span><div id="hColorRow" class="colorrow"></div></label>
     <label class="fld"><span>¿Qué días?</span>
-      <div class="seg" id="hFreqSeg"><button data-f="diario" class="on">Todos los días</button><button data-f="dias">Días específicos</button></div>
-      <div id="hDiasRow" style="display:none;gap:6px;justify-content:space-between;margin-top:4px"></div></label>
+      <div class="seg" id="hFreqSeg"><button data-f="diario" class="on">Diario</button><button data-f="dias">Días</button><button data-f="semanal">X/semana</button></div>
+      <div id="hDiasRow" style="display:none;gap:6px;justify-content:space-between;margin-top:6px"></div></label>
+    <label class="fld" id="hVecesFld" style="display:none"><span>Veces por semana</span>
+      <input type="number" id="hVeces" min="1" max="7" placeholder="3"></label>
+    <label class="fld"><span>Cantidad por día (opcional, ej. 8 vasos)</span>
+      <input type="number" id="hCantidad" min="1" placeholder="1"></label>
     <div class="sheetbtns">
       <button class="btn ghost" id="habCancel">Cancelar</button>
       <button class="btn primary" id="habSave">Guardar</button>
@@ -676,13 +711,13 @@ let db = { movs: [], fijos: [], metas: [], cfg: { ajuste: "prevHol" } };
 function load(){ try{ const r = localStorage.getItem(KEY); if(r) db = JSON.parse(r); }catch(e){}
   if(!db.movs) db.movs=[]; if(!db.fijos) db.fijos=[]; if(!db.metas) db.metas=[]; if(!db.cfg) db.cfg={ajuste:"prevHol"}; if(!db.cats) db.cats={ingreso:[],gasto:[],pago:[]};
   if(!db.habitos) db.habitos=[]; if(!db.tareas) db.tareas=[]; if(!db.hlog) db.hlog={}; if(!db.ui) db.ui={cat:"fin"};
-  if(!db.deudas) db.deudas=[]; if(!db.cuentas) db.cuentas=[]; }
+  if(!db.deudas) db.deudas=[]; if(!db.cuentas) db.cuentas=[]; if(!db.diario) db.diario={}; }
 function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
 load();
 
 let cur = new Date(); cur.setDate(1);              // mes visible
 let curView = "resumen";
-let movFilter = "todos", selDay = null;
+let movFilter = "todos", selDay = null, movSearch = "", movOrigen = "", movRango = "mes", movDesde = "", movHasta = "";
 let editMovId = null, editFixId = null, newTipo = "gasto";
 let editMetaId = null, abonoMetaId = null, newFixTipo = "gasto", pTmp = null, editDeudaId = null, pagoDeudaId = null, editCuentaId = null, cuColor = "#0f766e";
 
@@ -942,7 +977,7 @@ function presupSave(){
 /* ---------- Render ---------- */
 function renderAll(){
   $("#mlabel").textContent = MESES[cur.getMonth()]+" "+cur.getFullYear();
-  renderCuentas(); renderResumen(); renderPresupuesto(); renderMovs(); renderFijos(); renderMetas(); renderDeudas(); renderCal();
+  renderCuentas(); renderResumen(); renderTendencia(); renderPresupuesto(); renderMovs(); renderFijos(); renderMetas(); renderDeudas(); renderPatrimonio(); renderCal();
   renderHoy(); renderHabList(); renderTareas(); renderProgreso();
 }
 
@@ -998,10 +1033,22 @@ function renderResumen(){
   }
 }
 
+function movOrigenOptions(){
+  let h=`<option value="">Todos los orígenes</option>`;
+  h+=db.cuentas.map(c=>`<option value="${c.id}" ${c.id===movOrigen?"selected":""}>${CUENTA_TIPOS[c.tipo].e} ${esc(c.nombre)}</option>`).join("");
+  h+=`<option value="meta" ${movOrigen==="meta"?"selected":""}>🐷 Ahorro (metas)</option>`;
+  return h;
+}
 function renderMovs(){
-  let ms = movsOfMonth(cur).slice();
+  if($("#movOrigen")){ $("#movOrigen").innerHTML=movOrigenOptions(); $("#movRango").value=movRango; $("#movRangoFld").style.display=movRango==="rango"?"flex":"none"; }
+  let ms;
+  if(movRango==="todo") ms=db.movs.slice();
+  else if(movRango==="rango") ms=db.movs.filter(m=>(!movDesde||(m.fecha&&m.fecha>=movDesde))&&(!movHasta||(m.fecha&&m.fecha<=movHasta)));
+  else ms=movsOfMonth(cur).slice();
   if(movFilter==="ingreso") ms = ms.filter(m=>m.tipo==="ingreso");
   else if(movFilter==="gasto") ms = ms.filter(m=>m.tipo!=="ingreso");
+  if(movOrigen) ms = ms.filter(m=> movOrigen==="meta" ? !!m.metaId : m.cuentaId===movOrigen);
+  if(movSearch){ const q=movSearch.toLowerCase(); ms = ms.filter(m=>((m.categoria||"")+" "+(m.desc||"")).toLowerCase().includes(q)); }
   ms.sort((a,b)=> (b.fecha||"").localeCompare(a.fecha||"") || (b.id>a.id?1:-1));
   const box=$("#movList");
   if(!ms.length){ box.innerHTML=`<div class="empty"><div class="big">📭</div>No hay movimientos este mes<br><span style="font-size:13px">Toca el botón + para agregar</span></div>`; return; }
@@ -1243,6 +1290,12 @@ function renderMetas(){
         plazoHtml=`📅 Límite ${fechaCorta(m.fecha)} · <span style="color:${urg};font-weight:600">faltan ${dias} día(s)</span><br>Ahorra ~${fmt(req)}/mes · ${estado}`;
       }
     }
+    let proyHtml="";
+    if(m.tasa>0 && ah>0){
+      const años = m.fecha ? Math.max(0.08,(new Date(m.fecha+"T00:00:00")-new Date(todayISO()+"T00:00:00"))/(365.25*86400000)) : 1;
+      const fv = ah*Math.pow(1+(+m.tasa)/100, años);
+      proyHtml = `📈 Con ${m.tasa}%/año: ~${fmt(fv)} ${m.fecha?`al ${fechaCorta(m.fecha)}`:'en 1 año'} <span class="in">(+${fmt(fv-ah)})</span>`;
+    }
     return `<div class="card">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
         <div style="min-width:0">
@@ -1255,7 +1308,7 @@ function renderMetas(){
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:10px">
         <div style="font-size:13px;color:var(--muted);min-width:0">
           ${completa?'<span class="in" style="font-weight:600">¡Meta cumplida! 🎉</span>':(falta>0?`Faltan ${fmt(falta)}`:"")}
-          ${plazoHtml?`<br>${plazoHtml}`:""}</div>
+          ${plazoHtml?`<br>${plazoHtml}`:""}${proyHtml?`<br>${proyHtml}`:""}</div>
         <div style="display:flex;gap:8px;flex:none">
           <button class="iconbtn" style="background:var(--bg);color:var(--ink);width:36px;height:36px" data-edit="${m.id}">✏️</button>
           ${completa?"":`<button class="btn primary sm" data-abonar="${m.id}">+ Abonar</button>`}
@@ -1274,13 +1327,13 @@ function openMeta(id){
   if(id){
     const m=db.metas.find(x=>x.id===id); if(!m)return;
     $("#metaTitle").textContent="Editar meta";
-    $("#gNombre").value=m.nombre; $("#gObjetivo").value=m.objetivo; $("#gFecha").value=m.fecha||"";
+    $("#gNombre").value=m.nombre; $("#gObjetivo").value=m.objetivo; $("#gFecha").value=m.fecha||""; $("#gTasa").value=m.tasa||"";
     $("#gInicialFld").style.display="none";
     $("#metaDelete").style.display="block";
     renderAbonos(m);
   }else{
     $("#metaTitle").textContent="Nueva meta";
-    $("#gNombre").value=""; $("#gObjetivo").value=""; $("#gInicial").value=""; $("#gFecha").value="";
+    $("#gNombre").value=""; $("#gObjetivo").value=""; $("#gInicial").value=""; $("#gFecha").value=""; $("#gTasa").value="";
     $("#gInicialFld").style.display="block";
     $("#metaDelete").style.display="none";
     $("#abonosBox").innerHTML="";
@@ -1304,13 +1357,13 @@ function saveMeta(){
   const objetivo=parseFloat($("#gObjetivo").value);
   if(!nombre){ toast("Escribe un nombre"); return; }
   if(!objetivo||objetivo<=0){ toast("Meta inválida"); return; }
-  const fecha=$("#gFecha").value||"";
+  const fecha=$("#gFecha").value||""; const tasa=parseFloat($("#gTasa").value)||0;
   if(editMetaId){
     const m=db.metas.find(x=>x.id===editMetaId); if(!m)return;
-    m.nombre=nombre; m.objetivo=objetivo; m.fecha=fecha;
+    m.nombre=nombre; m.objetivo=objetivo; m.fecha=fecha; m.tasa=tasa;
   }else{
     const inicial=parseFloat($("#gInicial").value)||0;
-    const m={id:uid(),nombre,objetivo,fecha,ahorrado:inicial,abonos:[],creado:todayISO()};
+    const m={id:uid(),nombre,objetivo,fecha,tasa,ahorrado:inicial,abonos:[],creado:todayISO()};
     if(inicial>0) m.abonos.push({id:uid(),monto:inicial,fecha:todayISO(),nota:"Monto inicial"});
     db.metas.push(m);
   }
@@ -1415,12 +1468,62 @@ function delCuenta(){ if(!editCuentaId)return; const usada=db.movs.some(m=>m.cue
   if(!confirm(usada?"Esta cuenta tiene movimientos. Si la eliminas, esos movimientos quedan sin cuenta. ¿Continuar?":"¿Eliminar esta cuenta?"))return;
   db.cuentas=db.cuentas.filter(x=>x.id!==editCuentaId); save(); closeOverlays(); renderAll(); toast("Cuenta eliminada"); }
 
+/* ---------- Patrimonio y tendencia ---------- */
+function patrimonio(){
+  let activos=0, pasivos=0; const dist={};
+  db.cuentas.forEach(c=>{ const s=saldoCuenta(c);
+    if(c.tipo==="credito"){ pasivos+=Math.max(0,s.usado); }
+    else { const v=Math.max(0,s.saldo); activos+=v; if(v>0) dist[c.tipo]=(dist[c.tipo]||0)+v; } });
+  let ahorro=0; db.metas.forEach(m=>ahorro+=Math.max(0,+m.ahorrado||0));
+  if(ahorro>0){ activos+=ahorro; dist["ahorro"]=(dist["ahorro"]||0)+ahorro; }
+  let deudas=0; db.deudas.forEach(d=>deudas+=Math.max(0,(+d.total||0)-(+d.pagado||0)));
+  pasivos+=deudas;
+  return {activos,pasivos,neto:activos-pasivos,dist};
+}
+function renderPatrimonio(){
+  if(!$("#patNeto"))return;
+  const p=patrimonio();
+  $("#patNeto").textContent=fmt(p.neto); $("#patNeto").style.color=p.neto>=0?"var(--income)":"var(--expense)";
+  $("#patAct").textContent=fmt(p.activos); $("#patPas").textContent=fmt(p.pasivos);
+  const keys=Object.keys(p.dist); const box=$("#patDist");
+  if(!keys.length){ box.innerHTML=`<div class="empty" style="padding:14px"><div class="s">Agrega cuentas o metas para ver tu distribución</div></div>`; return; }
+  const total=keys.reduce((a,k)=>a+p.dist[k],0)||1;
+  const segs=keys.map(k=>({color:FUENTE_COLOR[k]||"#94a3b8",val:p.dist[k]}));
+  const svg=donut(segs,120,16);
+  const filas=keys.sort((a,b)=>p.dist[b]-p.dist[a]).map(k=>`<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:7px">
+    <span style="display:flex;align-items:center;gap:6px"><span style="width:9px;height:9px;border-radius:50%;background:${FUENTE_COLOR[k]||'#94a3b8'};display:inline-block"></span>${FUENTE_LABEL[k]||k}</span>
+    <span><strong>${fmt(p.dist[k])}</strong> · ${Math.round(p.dist[k]/total*100)}%</span></div>`).join("");
+  box.innerHTML=`<div style="display:flex;align-items:center;gap:16px"><div style="width:120px;height:120px;flex:none">${svg}</div><div style="flex:1;min-width:0">${filas}</div></div>`;
+}
+function tendenciaMeses(n){
+  const arr=[]; const base=new Date();
+  for(let i=n-1;i>=0;i--){ const d=new Date(base.getFullYear(),base.getMonth()-i,1); const k=monthKey(d);
+    let ing=0,gas=0; db.movs.forEach(m=>{ if(!m.fecha||m.fecha.slice(0,7)!==k)return; const v=+m.monto||0; if(m.tipo==="ingreso")ing+=v; else gas+=v; });
+    arr.push({et:MESES[d.getMonth()].slice(0,3), ing, gas}); }
+  return arr;
+}
+function renderTendencia(){
+  const box=$("#tendencia"); if(!box)return;
+  const data=tendenciaMeses(6);
+  const max=Math.max(1,...data.map(d=>Math.max(d.ing,d.gas)));
+  const bars=data.map(d=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0">
+    <div style="display:flex;align-items:flex-end;gap:3px;height:92px">
+      <div title="Ingresos ${fmt(d.ing)}" style="width:12px;border-radius:4px 4px 0 0;background:var(--income);height:${Math.round(d.ing/max*92)}px"></div>
+      <div title="Gastos ${fmt(d.gas)}" style="width:12px;border-radius:4px 4px 0 0;background:var(--expense);height:${Math.round(d.gas/max*92)}px"></div>
+    </div>
+    <div style="font-size:11px;color:var(--muted)">${d.et}</div></div>`).join("");
+  box.innerHTML=`<div style="display:flex;align-items:flex-end;gap:6px;padding-top:6px">${bars}</div>
+    <div style="display:flex;gap:16px;justify-content:center;margin-top:10px;font-size:12px;color:var(--muted)">
+      <span style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;background:var(--income)"></span>Ingresos</span>
+      <span style="display:flex;align-items:center;gap:5px"><span style="width:9px;height:9px;border-radius:50%;background:var(--expense)"></span>Gastos</span></div>`;
+}
+
 /* ---------- Deudas (saldo que se reduce) ---------- */
 function deudaOptionsHtml(sel){ return `<option value="">— Ninguna —</option>`+db.deudas.map(d=>`<option value="${d.id}" ${d.id===(sel||"")?"selected":""}>${esc(d.nombre)}</option>`).join(""); }
 function migrarDeudas(){ let ch=false; db.deudas.forEach(d=>{ if(!d.creado){ d.creado=(d.abonos&&d.abonos.length)?d.abonos.map(a=>a.fecha).filter(Boolean).sort()[0]||todayISO():todayISO(); ch=true; } }); if(ch) save(); }
 function aplicarDeuda(mov){ if(!mov.deudaId||!mov.deudaDelta)return; const d=db.deudas.find(x=>x.id===mov.deudaId); if(!d)return; if(!d.abonos)d.abonos=[]; d.abonos.push({id:uid(),monto:mov.deudaDelta,fecha:mov.fecha,nota:"Pago: "+(mov.desc||mov.categoria||""),movId:mov.id}); d.pagado=(+d.pagado||0)+mov.deudaDelta; }
 function revertirDeuda(movId){ db.deudas.forEach(d=>{ if(!d.abonos)return; const i=d.abonos.findIndex(a=>a.movId===movId); if(i>=0){ d.pagado=(+d.pagado||0)-(+d.abonos[i].monto||0); d.abonos.splice(i,1); } }); }
-function setMetasSeg(s){ $$("#metasSeg button").forEach(b=>b.classList.toggle("on",b.dataset.s===s)); $("#paneAhorro").style.display=s==="ahorro"?"block":"none"; $("#paneDeudas").style.display=s==="deudas"?"block":"none"; }
+function setMetasSeg(s){ $$("#metasSeg button").forEach(b=>b.classList.toggle("on",b.dataset.s===s)); $("#paneAhorro").style.display=s==="ahorro"?"block":"none"; $("#paneDeudas").style.display=s==="deudas"?"block":"none"; $("#paneP").style.display=s==="patrimonio"?"block":"none"; if(s==="patrimonio") renderPatrimonio(); }
 function renderDeudas(){
   const box=$("#deudasList"), head=$("#deudasHead");
   if(!db.deudas.length){ head.style.display="none"; box.innerHTML=`<div class="card"><div class="empty"><div class="big">💳</div>Sin deudas registradas<br><span style="font-size:13px">Agrega una y ve cómo la reduces</span></div></div>`; return; }
@@ -1540,7 +1643,7 @@ function expCsv(){
 }
 function impJson(file){ const r=new FileReader(); r.onload=()=>{ try{ const d=JSON.parse(r.result);
   if(!d.movs&&!d.fijos&&!d.metas) throw 0; if(!confirm("Esto reemplazará tus datos actuales. ¿Continuar?"))return;
-  db={movs:d.movs||[],fijos:d.fijos||[],metas:d.metas||[],cfg:d.cfg||db.cfg||{ajuste:"prevHol"},presup:d.presup||db.presup,cats:d.cats||db.cats||{ingreso:[],gasto:[],pago:[]},deudas:d.deudas||[],cuentas:d.cuentas||[],habitos:d.habitos||[],tareas:d.tareas||[],hlog:d.hlog||{},ui:d.ui||db.ui||{cat:"fin"}}; migrarMetas(); migrarDeudas(); migrarPresup(); renderAll(); closeOverlays(); toast("Datos restaurados ✓");
+  db={movs:d.movs||[],fijos:d.fijos||[],metas:d.metas||[],cfg:d.cfg||db.cfg||{ajuste:"prevHol"},presup:d.presup||db.presup,cats:d.cats||db.cats||{ingreso:[],gasto:[],pago:[]},deudas:d.deudas||[],cuentas:d.cuentas||[],habitos:d.habitos||[],tareas:d.tareas||[],hlog:d.hlog||{},diario:d.diario||{},ui:d.ui||db.ui||{cat:"fin"}}; migrarMetas(); migrarDeudas(); migrarPresup(); renderAll(); closeOverlays(); toast("Datos restaurados ✓");
   }catch(e){ toast("Archivo no válido"); } }; r.readAsText(file); }
 
 /* ---------- Eventos ---------- */
@@ -1566,6 +1669,11 @@ $("#deudaSave").onclick=saveDeuda; $("#deudaCancel").onclick=closeOverlays; $("#
 $("#pagoSave").onclick=savePagoDeuda; $("#pagoCancel").onclick=closeOverlays;
 $("#movFilter").onclick=e=>{ const b=e.target.closest(".chip"); if(!b)return; movFilter=b.dataset.f;
   $$("#movFilter .chip").forEach(c=>c.classList.toggle("on",c===b)); renderMovs(); };
+$("#movBuscar").oninput=e=>{ movSearch=e.target.value; renderMovs(); };
+$("#movOrigen").onchange=e=>{ movOrigen=e.target.value; renderMovs(); };
+$("#movRango").onchange=e=>{ movRango=e.target.value; renderMovs(); };
+$("#movDesde").onchange=e=>{ movDesde=e.target.value; renderMovs(); };
+$("#movHasta").onchange=e=>{ movHasta=e.target.value; renderMovs(); };
 $("#btnOjo").onclick=()=>{ setOculto(!ocultoVal); save(); renderAll(); };
 $("#btnMenu").onclick=()=>openOverlay("#ovMenu");
 $("#menuClose").onclick=closeOverlays;
@@ -1580,20 +1688,25 @@ $("#pAddGrupo").onclick=()=>{ pTmp.grupos.push({id:uid(),nombre:"Nuevo grupo",pc
 $("#expJson").onclick=expJson; $("#expCsv").onclick=expCsv;
 $("#impJson").onclick=()=>$("#impFile").click();
 $("#impFile").onchange=e=>{ if(e.target.files[0]) impJson(e.target.files[0]); e.target.value=""; };
-$("#wipe").onclick=()=>{ if(confirm("¿Borrar TODOS los datos de la app (finanzas y hábitos)? Esto no se puede deshacer.")){ db={movs:[],fijos:[],metas:[],deudas:[],cuentas:[],cfg:db.cfg||{ajuste:"prevHol"},presup:db.presup,cats:db.cats,habitos:[],tareas:[],hlog:{},ui:db.ui||{cat:"fin"}}; save(); renderAll(); closeOverlays(); toast("Datos borrados"); } };
+$("#wipe").onclick=()=>{ if(confirm("¿Borrar TODOS los datos de la app (finanzas y hábitos)? Esto no se puede deshacer.")){ db={movs:[],fijos:[],metas:[],deudas:[],cuentas:[],cfg:db.cfg||{ajuste:"prevHol"},presup:db.presup,cats:db.cats,habitos:[],tareas:[],hlog:{},diario:{},ui:db.ui||{cat:"fin"}}; save(); renderAll(); closeOverlays(); toast("Datos borrados"); } };
 
 /* ---------- Hábitos y tareas (gamificado) ---------- */
 let appCat="fin";
 const DOW=["D","L","M","M","J","V","S"];
 const HAB_EMOJIS=["💪","📚","💧","🏃","🧘","🥗","😴","🧹","💰","🎯","🦷","☀️","🙏","✍️","🎸","🚭"];
 const HAB_COLORS=["#0f766e","#2563eb","#16a34a","#d97706","#9333ea","#dc2626","#0891b2","#db2777"];
-let editHabId=null, hEmoji=HAB_EMOJIS[0], hColor=HAB_COLORS[0], hFreq="diario", hDias=[];
+let editHabId=null, hEmoji=HAB_EMOJIS[0], hColor=HAB_COLORS[0], hFreq="diario", hDias=[], hVeces=3, hCantidad=1;
 let editTarId=null, tPrio="media";
 
-function programadoHoy(h,date){ if(!h.freq||h.freq.tipo==="diario") return true; if(h.freq.tipo==="dias") return (h.freq.dias||[]).includes(date.getDay()); return true; }
-function habitosDe(date){ const ds=iso(date); return db.habitos.filter(h=>!(h.creado&&ds<h.creado) && programadoHoy(h,date)); }
-function hechoHabito(hid,ds){ return !!(db.hlog[ds] && db.hlog[ds][hid]); }
-function diaCumplido(date){ const prog=habitosDe(date); if(!prog.length) return null; return prog.every(h=>hechoHabito(h.id,iso(date))); }
+function esEstricto(h,date){ if(!h.freq||h.freq.tipo==="diario") return true; if(h.freq.tipo==="dias") return (h.freq.dias||[]).includes(date.getDay()); return false; }
+function inicioSemana(date){ const d=new Date(date); const dow=(d.getDay()+6)%7; d.setDate(d.getDate()-dow); d.setHours(0,0,0,0); return d; }
+function countSemana(h,date){ const s=inicioSemana(date); const lim=new Date(todayISO()+"T00:00:00"); let c=0; for(let i=0;i<7;i++){ const dd=new Date(s); dd.setDate(s.getDate()+i); if(dd>lim)break; if(hechoHabito(h.id,iso(dd)))c++; } return c; }
+function semanalPendiente(h,date){ return countSemana(h,date) < ((h.freq&&h.freq.veces)||1); }
+function estrictoDe(date){ const ds=iso(date); return db.habitos.filter(h=>!(h.creado&&ds<h.creado) && esEstricto(h,date)); }
+function habitosDe(date){ const ds=iso(date); return db.habitos.filter(h=>{ if(h.creado&&ds<h.creado) return false; if(esEstricto(h,date)) return true; if(h.freq&&h.freq.tipo==="semanal") return hechoHabito(h.id,ds) || semanalPendiente(h,date); return false; }); }
+function conteoHabito(hid,ds){ const v=db.hlog[ds]&&db.hlog[ds][hid]; return v===true?1:(+v||0); }
+function hechoHabito(hid,ds){ const v=db.hlog[ds]&&db.hlog[ds][hid]; if(!v)return false; const h=db.habitos.find(x=>x.id===hid); const cant=(h&&h.cantidad>1)?h.cantidad:1; return v===true || (+v>=cant); }
+function diaCumplido(date){ const prog=estrictoDe(date); if(!prog.length) return null; return prog.every(h=>hechoHabito(h.id,iso(date))); }
 function rachaGlobal(){
   if(!db.habitos.length) return 0;
   let d=new Date(todayISO()+"T00:00:00"), count=0;
@@ -1611,13 +1724,14 @@ function mejorRacha(){
   return best;
 }
 function rachaHabito(h){
+  if(h.freq&&h.freq.tipo==="semanal") return 0;
   let d=new Date(todayISO()+"T00:00:00"), count=0, guard=0;
   while(guard++<3660){ const ds=iso(d); if(h.creado&&ds<h.creado) break;
-    if(programadoHoy(h,d)){ if(hechoHabito(h.id,ds)) count++; else { if(ds===todayISO()){ d.setDate(d.getDate()-1); continue; } break; } }
+    if(esEstricto(h,d)){ if(hechoHabito(h.id,ds)) count++; else { if(ds===todayISO()){ d.setDate(d.getDate()-1); continue; } break; } }
     d.setDate(d.getDate()-1); }
   return count;
 }
-function completadosTotal(){ return Object.values(db.hlog).reduce((a,day)=>a+Object.values(day).filter(Boolean).length,0); }
+function completadosTotal(){ let c=0; Object.keys(db.hlog).forEach(ds=>{ const day=db.hlog[ds]; Object.keys(day).forEach(hid=>{ if(hechoHabito(hid,ds)) c++; }); }); return c; }
 function xpTotal(){ return completadosTotal()*10 + db.tareas.filter(t=>t.hecha).length*15; }
 function nivelDe(xp){ return Math.floor(xp/100)+1; }
 function logros(){
@@ -1659,26 +1773,44 @@ function renderHoy(){
      </div>
    </div>
    <div class="card"><h2>Hábitos de hoy</h2><div id="hoyHabs"></div></div>
-   ${pend.length?`<div class="card"><h2>Tareas para hoy</h2><div id="hoyTareas"></div></div>`:""}`;
+   ${pend.length?`<div class="card"><h2>Tareas para hoy</h2><div id="hoyTareas"></div></div>`:""}
+   <div class="card"><h2>Diario de hoy</h2>
+     <textarea id="diarioTxt" placeholder="¿Cómo te fue hoy? Una nota rápida…" style="width:100%;min-height:72px;border:1px solid var(--line);border-radius:12px;padding:12px;font-family:inherit;font-size:15px;background:var(--bg);color:var(--ink);resize:vertical;box-sizing:border-box"></textarea>
+   </div>`;
   const hb=$("#hoyHabs");
   if(!prog.length){ hb.innerHTML=`<div class="empty"><div class="big">🌱</div>Nada para hoy<br><span style="font-size:13px">Crea un hábito en la pestaña Hábitos</span></div>`; }
   else{
-    hb.innerHTML=prog.map(h=>{ const done=hechoHabito(h.id,todayISO()); const r=rachaHabito(h);
+    hb.innerHTML=prog.map(h=>{ const ds=todayISO(); const done=hechoHabito(h.id,ds); const cant=h.cantidad>1?h.cantidad:1; const cnt=conteoHabito(h.id,ds); const esSem=h.freq&&h.freq.tipo==="semanal";
+      const inner = done?'✓':(cant>1&&cnt>0?cnt:(h.emoji||'•'));
+      let sub;
+      if(cant>1) sub=`${cnt}/${cant}${done?' ✓':''}`;
+      else if(esSem){ const cs=countSemana(h,new Date(todayISO()+"T00:00:00")); sub=`${cs}/${h.freq.veces} esta semana`; }
+      else { const r=rachaHabito(h); sub=r>0?`🔥 ${r} día(s)`:'¡Empieza la racha!'; }
       return `<div class="habrow">
-        <button class="habcheck ${done?'done':''}" data-hab="${h.id}">${done?'✓':(h.emoji||'•')}</button>
+        <button class="habcheck ${done?'done':''}" data-hab="${h.id}">${inner}</button>
         <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(h.nombre)}</div>
-          <div style="font-size:12px;color:var(--muted)">${r>0?`🔥 ${r} día(s)`:'¡Empieza la racha!'}</div></div>
+          <div style="font-size:12px;color:var(--muted)">${sub}</div></div>
       </div>`; }).join("");
     hb.querySelectorAll("[data-hab]").forEach(el=>el.onclick=(e)=>toggleHabito(el.dataset.hab,e));
   }
   if(pend.length){ const tb=$("#hoyTareas"); tb.innerHTML=pend.map(t=>taskRow(t)).join(""); bindTaskRows(tb); }
+  const dt=$("#diarioTxt"); if(dt){ dt.value=(db.diario&&db.diario[todayISO()])||"";
+    dt.onchange=()=>{ if(!db.diario)db.diario={}; const v=dt.value.trim(); if(v) db.diario[todayISO()]=v; else delete db.diario[todayISO()]; save(); renderProgreso(); }; }
 }
 function toggleHabito(hid,ev){
-  const ds=todayISO(); if(!db.hlog[ds]) db.hlog[ds]={};
-  const was=!!db.hlog[ds][hid];
-  if(was) delete db.hlog[ds][hid]; else db.hlog[ds][hid]=true;
+  const h=db.habitos.find(x=>x.id===hid); const ds=todayISO(); if(!db.hlog[ds]) db.hlog[ds]={};
+  const cant=(h&&h.cantidad>1)?h.cantidad:1; let logro=false;
+  if(cant>1){
+    let n=conteoHabito(hid,ds); n = n>=cant ? 0 : n+1;
+    if(n<=0) delete db.hlog[ds][hid]; else db.hlog[ds][hid]=n;
+    logro = n===cant;
+  } else {
+    const was=hechoHabito(hid,ds);
+    if(was) delete db.hlog[ds][hid]; else db.hlog[ds][hid]=true;
+    logro = !was;
+  }
   save();
-  if(!was){ if(ev&&ev.clientX) confetti(ev.clientX,ev.clientY); toast("+10 XP 🎉"); }
+  if(logro){ if(ev&&ev.clientX) confetti(ev.clientX,ev.clientY); toast("+10 XP 🎉"); }
   renderHoy(); renderHabList(); renderProgreso();
 }
 function renderHabList(){
@@ -1686,16 +1818,17 @@ function renderHabList(){
   if(!db.habitos.length){ box.innerHTML=`<div class="empty"><div class="big">🔁</div>Sin hábitos aún<br><span style="font-size:13px">Crea tu primer hábito</span></div>`; return; }
   const hoy=new Date(todayISO()+"T00:00:00");
   box.innerHTML=db.habitos.map(h=>{
-    const r=rachaHabito(h);
+    const esSem=h.freq&&h.freq.tipo==="semanal";
     let dots="";
     for(let i=6;i>=0;i--){ const d=new Date(hoy); d.setDate(d.getDate()-i); const ds=iso(d);
-      const prog=programadoHoy(h,d)&&!(h.creado&&ds<h.creado); const done=hechoHabito(h.id,ds);
+      const prog=esEstricto(h,d)&&!(h.creado&&ds<h.creado); const done=hechoHabito(h.id,ds);
       dots+=`<i class="${done?'on':(prog?'pend':'')}">${DOW[d.getDay()]}</i>`; }
-    const freq=(!h.freq||h.freq.tipo==="diario")?"Todos los días":h.freq.dias.map(d=>DOW[d]).join(" ");
+    const freq=(!h.freq||h.freq.tipo==="diario")?"Todos los días":(h.freq.tipo==="dias"?h.freq.dias.map(d=>DOW[d]).join(" "):`${h.freq.veces}×/semana`);
+    const extra = esSem?`${countSemana(h,hoy)}/${h.freq.veces} esta semana`:(h.cantidad>1?`meta ${h.cantidad}/día`:`🔥 ${rachaHabito(h)}`);
     return `<div class="habrow">
       <div class="habcheck" style="background:${h.color||'var(--accent-soft)'};border-color:transparent;color:#fff">${h.emoji||'•'}</div>
       <div style="flex:1;min-width:0"><div style="font-weight:600">${esc(h.nombre)}</div>
-        <div style="font-size:12px;color:var(--muted)">${freq} · 🔥 ${r}</div><div class="wkdots">${dots}</div></div>
+        <div style="font-size:12px;color:var(--muted)">${freq} · ${extra}</div><div class="wkdots">${dots}</div></div>
       <button class="iconbtn" style="background:var(--bg);color:var(--ink);width:34px;height:34px;flex:none" data-hedit="${h.id}">✏️</button>
     </div>`;
   }).join("");
@@ -1730,7 +1863,7 @@ function renderProgreso(){
   const xp=xpTotal(), nv=nivelDe(xp), rg=rachaGlobal(), mejor=mejorRacha(), comp=completadosTotal(), tar=db.tareas.filter(t=>t.hecha).length, lg=logros();
   const hoy=new Date(todayISO()+"T00:00:00"); let cells="";
   for(let i=83;i>=0;i--){ const d=new Date(hoy); d.setDate(d.getDate()-i); const ds=iso(d);
-    const prog=habitosDe(d); const done=prog.length?prog.filter(h=>hechoHabito(h.id,ds)).length:0;
+    const prog=estrictoDe(d); const done=prog.length?prog.filter(h=>hechoHabito(h.id,ds)).length:0;
     const ratio=prog.length?done/prog.length:0;
     const bg=!prog.length?'var(--line)':ratio===0?'var(--line)':ratio<0.5?'#99f6e4':ratio<1?'#2dd4bf':'var(--income)';
     cells+=`<i style="background:${bg}" title="${ds}"></i>`; }
@@ -1739,7 +1872,7 @@ function renderProgreso(){
      <div style="display:flex;justify-content:space-between;align-items:center">
        <div><div style="font-size:12px;color:var(--muted)">Nivel</div><div style="font-size:32px;font-weight:800;line-height:1">${nv}</div></div>
        <div style="text-align:right"><div style="font-size:12px;color:var(--muted)">${xp} XP</div>
-         <div style="font-size:13px;margin-top:2px">🔥 Racha ${rg} · 🏅 Mejor ${mejor}</div></div>
+         <div style="font-size:13px;margin-top:2px">🔥 Racha ${rg} · 🏅 Mejor ${mejor} · 📓 ${Object.keys(db.diario||{}).filter(k=>db.diario[k]).length}</div></div>
      </div>
      <div class="xpbar"><span style="width:${xp%100}%"></span></div>
    </div>
@@ -1752,8 +1885,9 @@ function renderProgreso(){
 /* --- formulario hábito --- */
 function openHabito(id){
   editHabId=id||null;
-  if(id){ const h=db.habitos.find(x=>x.id===id); if(!h)return; $("#habTitle").textContent="Editar hábito"; $("#hNombre").value=h.nombre; hEmoji=h.emoji||HAB_EMOJIS[0]; hColor=h.color||HAB_COLORS[0]; hFreq=(h.freq&&h.freq.tipo)||"diario"; hDias=(h.freq&&h.freq.dias)?[...h.freq.dias]:[]; $("#habDelete").style.display="block"; }
-  else{ $("#habTitle").textContent="Nuevo hábito"; $("#hNombre").value=""; hEmoji=HAB_EMOJIS[0]; hColor=HAB_COLORS[0]; hFreq="diario"; hDias=[]; $("#habDelete").style.display="none"; }
+  if(id){ const h=db.habitos.find(x=>x.id===id); if(!h)return; $("#habTitle").textContent="Editar hábito"; $("#hNombre").value=h.nombre; hEmoji=h.emoji||HAB_EMOJIS[0]; hColor=h.color||HAB_COLORS[0]; hFreq=(h.freq&&h.freq.tipo)||"diario"; hDias=(h.freq&&h.freq.dias)?[...h.freq.dias]:[]; hVeces=(h.freq&&h.freq.veces)||3; hCantidad=h.cantidad||1; $("#habDelete").style.display="block"; }
+  else{ $("#habTitle").textContent="Nuevo hábito"; $("#hNombre").value=""; hEmoji=HAB_EMOJIS[0]; hColor=HAB_COLORS[0]; hFreq="diario"; hDias=[]; hVeces=3; hCantidad=1; $("#habDelete").style.display="none"; }
+  $("#hVeces").value=hVeces; $("#hCantidad").value=hCantidad>1?hCantidad:"";
   renderHabForm(); openOverlay("#ovHabito");
 }
 function renderHabForm(){
@@ -1761,6 +1895,7 @@ function renderHabForm(){
   $("#hColorRow").innerHTML=HAB_COLORS.map(c=>`<button type="button" data-c="${c}" class="${c===hColor?'on':''}" style="background:${c}"></button>`).join("");
   $$("#hFreqSeg button").forEach(b=>b.classList.toggle("on",b.dataset.f===hFreq));
   $("#hDiasRow").style.display=hFreq==="dias"?"flex":"none";
+  $("#hVecesFld").style.display=hFreq==="semanal"?"block":"none";
   $("#hDiasRow").innerHTML=DOW.map((l,idx)=>`<button type="button" class="chipday ${hDias.includes(idx)?'on':''}" data-d="${idx}">${l}</button>`).join("");
   $$("#hEmojiRow [data-e]").forEach(b=>b.onclick=()=>{hEmoji=b.dataset.e;renderHabForm();});
   $$("#hColorRow [data-c]").forEach(b=>b.onclick=()=>{hColor=b.dataset.c;renderHabForm();});
@@ -1770,9 +1905,14 @@ function renderHabForm(){
 function saveHabito(){
   const nombre=$("#hNombre").value.trim(); if(!nombre){toast("Escribe un nombre");return;}
   if(hFreq==="dias" && !hDias.length){ toast("Elige al menos un día"); return; }
-  const freq=hFreq==="dias"?{tipo:"dias",dias:hDias.slice().sort((a,b)=>a-b)}:{tipo:"diario"};
-  if(editHabId){ const h=db.habitos.find(x=>x.id===editHabId); Object.assign(h,{nombre,emoji:hEmoji,color:hColor,freq}); }
-  else{ db.habitos.push({id:uid(),nombre,emoji:hEmoji,color:hColor,freq,creado:todayISO()}); }
+  let freq;
+  if(hFreq==="dias") freq={tipo:"dias",dias:hDias.slice().sort((a,b)=>a-b)};
+  else if(hFreq==="semanal") freq={tipo:"semanal",veces:Math.max(1,Math.min(7,parseInt($("#hVeces").value)||3))};
+  else freq={tipo:"diario"};
+  const cantidad=Math.max(1,parseInt($("#hCantidad").value)||1);
+  const data={nombre,emoji:hEmoji,color:hColor,freq,cantidad};
+  if(editHabId){ const h=db.habitos.find(x=>x.id===editHabId); Object.assign(h,data); }
+  else{ db.habitos.push({id:uid(),...data,creado:todayISO()}); }
   save(); closeOverlays(); renderAll(); toast("Guardado ✓");
 }
 function delHabito(){ if(!editHabId)return; if(!confirm("¿Eliminar este hábito y su historial?"))return; db.habitos=db.habitos.filter(x=>x.id!==editHabId); Object.keys(db.hlog).forEach(ds=>{ if(db.hlog[ds]) delete db.hlog[ds][editHabId]; }); save(); closeOverlays(); renderAll(); toast("Eliminado"); }
