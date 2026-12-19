@@ -114,6 +114,8 @@
   .cal .cell{aspect-ratio:1;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:5px;font-size:13px;position:relative;background:transparent}
   .cal .cell.has{background:var(--payment-soft);font-weight:700}
   .cal .cell.today{outline:2px solid var(--accent)}
+  .cal .cell[data-d]{cursor:pointer}
+  .cal .cell.sel{background:var(--accent)!important;color:#fff}
   .cal .cell .pts{display:flex;gap:2px;position:absolute;bottom:6px}
   .cal .cell .pts i{width:5px;height:5px;border-radius:50%;background:var(--payment)}
 
@@ -247,9 +249,11 @@
     </div>
     <div class="kpis">
       <div class="kpi"><div class="t"><span class="dot in"></span>Ingresos</div><div class="v in" id="kIn">$0</div></div>
-      <div class="kpi"><div class="t"><span class="dot ex"></span>Gastos</div><div class="v ex" id="kEx">$0</div></div>
-      <div class="kpi"><div class="t"><span class="dot pa"></span>Pagos</div><div class="v pa" id="kPa">$0</div></div>
-      <div class="kpi"><div class="t">📌 Fijos pendientes</div><div class="v" id="kFix">$0</div></div>
+      <div class="kpi"><div class="t"><span class="dot ex"></span>Pagos (salidas)</div><div class="v ex" id="kOut">$0</div></div>
+    </div>
+    <div class="card">
+      <h2>¿En qué se fue? (por medio)</h2>
+      <div id="desglose"></div>
     </div>
     <div class="card" id="presupCard">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
@@ -270,7 +274,6 @@
       <button class="chip on" data-f="todos">Todos</button>
       <button class="chip" data-f="ingreso">Ingresos</button>
       <button class="chip" data-f="gasto">Gastos</button>
-      <button class="chip" data-f="pago">Pagos</button>
     </div>
     <div class="card" id="movList"></div>
   </section>
@@ -287,12 +290,12 @@
   <!-- CALENDARIO -->
   <section class="view" id="v-cal">
     <div class="card">
-      <h2>Calendario de pagos</h2>
+      <h2>Calendario</h2>
       <div class="cal" id="calGrid"></div>
     </div>
     <div class="card">
-      <h2>Próximos pagos del mes</h2>
-      <div id="dueList"></div>
+      <h2 id="dayTitle">Hoy</h2>
+      <div id="dayDetail"></div>
     </div>
   </section>
 
@@ -361,7 +364,6 @@
     <div class="seg" id="tipoSeg">
       <button data-t="gasto" class="on gasto">Gasto</button>
       <button data-t="ingreso">Ingreso</button>
-      <button data-t="pago">Pago</button>
     </div>
     <label class="fld"><span>Monto</span>
       <input type="number" inputmode="decimal" id="fMonto" class="amtinput" placeholder="0" step="any"></label>
@@ -413,8 +415,12 @@
       <label class="fld" id="xDia2Fld" style="display:none"><span>Segundo día</span>
         <input type="number" id="xDia2" min="1" max="31" placeholder="1-31"></label>
     </div>
-    <label class="fld"><span>Fecha de finalización (opcional)</span>
-      <input type="date" id="xHasta"></label>
+    <div class="row2">
+      <label class="fld"><span>Desde (opcional)</span>
+        <input type="date" id="xInicio"></label>
+      <label class="fld"><span>Hasta (opcional)</span>
+        <input type="date" id="xHasta"></label>
+    </div>
     <label class="fld"><span>Categoría</span>
       <input type="text" id="xCat" list="catList" placeholder="Ej: Vivienda, Salario…"></label>
     <label class="fld"><span>Abonar a una meta (opcional)</span>
@@ -536,8 +542,12 @@
       <label class="fld" id="eInicialFld"><span>Ya pagué (opcional)</span>
         <input type="number" inputmode="decimal" id="eInicial" placeholder="0" step="any"></label>
     </div>
-    <label class="fld"><span>Fecha límite para saldarla (opcional)</span>
-      <input type="date" id="eFecha"></label>
+    <div class="row2">
+      <label class="fld"><span>Fecha de inicio (opcional)</span>
+        <input type="date" id="eInicio"></label>
+      <label class="fld"><span>Límite para saldarla (opcional)</span>
+        <input type="date" id="eFecha"></label>
+    </div>
     <div id="deAbonosBox"></div>
     <div class="sheetbtns">
       <button class="btn ghost" id="deudaCancel">Cancelar</button>
@@ -632,7 +642,7 @@ load();
 
 let cur = new Date(); cur.setDate(1);              // mes visible
 let curView = "resumen";
-let movFilter = "todos";
+let movFilter = "todos", selDay = null;
 let editMovId = null, editFixId = null, newTipo = "gasto";
 let editMetaId = null, abonoMetaId = null, newFixTipo = "gasto", pTmp = null, editDeudaId = null, pagoDeudaId = null;
 
@@ -702,6 +712,7 @@ function fechaOcurrencia(f, y, mo, dia){
 function ocurrenciasMes(f, y, mo){
   const dias = (f.frecuencia==="quincenal") ? [f.dia||15, f.dia2||30] : [f.dia||1];
   let occ = dias.map(d=>fechaOcurrencia(f,y,mo,d)).sort((a,b)=>a-b);
+  if(f.inicio){ const ini=new Date(f.inicio+"T00:00:00"); occ=occ.filter(dt=>dt>=ini); }
   if(f.hasta){ const h=new Date(f.hasta+"T00:00:00"); occ=occ.filter(dt=>dt<=h); }
   return occ;
 }
@@ -709,7 +720,7 @@ function ocurrenciaPagada(fid, occIso){ return db.movs.some(m=>m.fijoId===fid &&
 function pagarOcurrencia(fid, occIso){
   const f=db.fijos.find(x=>x.id===fid); if(!f)return;
   const esIng=f.tipo==="ingreso";
-  const mov={id:uid(),tipo:esIng?"ingreso":"pago",monto:f.monto,categoria:f.categoria||f.nombre,desc:f.nombre,fecha:occIso,fijoId:f.id};
+  const mov={id:uid(),tipo:esIng?"ingreso":"gasto",monto:f.monto,categoria:f.categoria||f.nombre,desc:f.nombre,fecha:occIso,fijoId:f.id};
   if(f.metaId){ mov.metaId=f.metaId; mov.metaDelta=+f.monto; }
   if(f.deudaId){ mov.deudaId=f.deudaId; mov.deudaDelta=+f.monto; }
   db.movs.push(mov); if(f.metaId) aplicarMeta(mov); if(f.deudaId) aplicarDeuda(mov);
@@ -736,7 +747,7 @@ function autoRegistrar(){
       ocurrenciasMes(f,y,mo).forEach(dt=>{
         const occIso=iso(dt);
         if(occIso<=hoy && !ocurrenciaPagada(f.id,occIso) && !(f.skip&&f.skip.includes(occIso))){
-          const mov={id:uid(),tipo:f.tipo==="ingreso"?"ingreso":"pago",monto:f.monto,categoria:f.categoria||f.nombre,desc:f.nombre,fecha:occIso,fijoId:f.id,auto:true};
+          const mov={id:uid(),tipo:f.tipo==="ingreso"?"ingreso":"gasto",monto:f.monto,categoria:f.categoria||f.nombre,desc:f.nombre,fecha:occIso,fijoId:f.id,auto:true};
           if(f.metaId){ mov.metaId=f.metaId; mov.metaDelta=+f.monto; }
           if(f.deudaId){ mov.deudaId=f.deudaId; mov.deudaDelta=+f.monto; }
           db.movs.push(mov); if(f.metaId) aplicarMeta(mov); if(f.deudaId) aplicarDeuda(mov);
@@ -892,23 +903,41 @@ function renderAll(){
 
 function renderResumen(){
   const ms = movsOfMonth(cur);
-  let ing=0, gas=0, pag=0;
-  ms.forEach(m=>{ const v=+m.monto||0; if(m.tipo==="ingreso")ing+=v; else if(m.tipo==="pago")pag+=v; else gas+=v; });
-  const bal = ing - gas - pag;
+  let ing=0, fijos=0, debito=0, credito=0, otros=0;
+  ms.forEach(m=>{ const v=+m.monto||0;
+    if(m.tipo==="ingreso"){ ing+=v; return; }
+    if(m.fijoId){ fijos+=v; return; }
+    if(m.medio==="debito") debito+=v;
+    else if(m.medio==="credito") credito+=v;
+    else otros+=v;
+  });
+  const out = fijos+debito+credito+otros;
+  const bal = ing - out;
   $("#balAmt").textContent = fmt(bal);
   $("#balAmt").style.color = bal>=0 ? "var(--income)" : "var(--expense)";
   $("#kIn").textContent = fmt(ing);
-  $("#kEx").textContent = fmt(gas);
-  $("#kPa").textContent = fmt(pag);
+  $("#kOut").textContent = fmt(out);
 
-  // gastos fijos pendientes del mes (por ocurrencia)
-  $("#kFix").textContent = fmt(fijosPendientesMonto(cur));
-
-  // barra
-  const tot = gas+pag+(ing>0?0:0);
   const bar=$("#bar"); bar.innerHTML="";
-  const seg=(val,color)=>{ if(val<=0)return; const base=Math.max(ing,gas+pag,1); const s=document.createElement("span"); s.style.width=(val/base*100)+"%"; s.style.background=color; bar.appendChild(s); };
-  seg(gas,"var(--expense)"); seg(pag,"var(--payment)");
+  const base=Math.max(out,1);
+  const seg=(val,color)=>{ if(val<=0)return; const s=document.createElement("span"); s.style.width=(val/base*100)+"%"; s.style.background=color; bar.appendChild(s); };
+  seg(debito,"var(--accent)"); seg(credito,"var(--payment)"); seg(fijos,"var(--expense)"); seg(otros,"#94a3b8");
+
+  const filas=[
+    {n:"🏦 Débito",v:debito,c:"var(--accent)"},
+    {n:"💳 Crédito / tarjeta",v:credito,c:"var(--payment)"},
+    {n:"📌 Gastos fijos del mes",v:fijos,c:"var(--expense)"}
+  ];
+  if(otros>0) filas.push({n:"🐷 Ahorro / deuda / otros",v:otros,c:"#94a3b8"});
+  const dbox=$("#desglose");
+  if(out<=0){ dbox.innerHTML='<div class="empty" style="padding:14px"><div class="s">Sin salidas este mes</div></div>'; }
+  else{ dbox.innerHTML=filas.map(f=>`
+    <div style="margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px">
+        <span style="display:flex;align-items:center;gap:6px"><span style="width:9px;height:9px;border-radius:50%;background:${f.c};display:inline-block"></span>${f.n}</span>
+        <span><strong>${fmt(f.v)}</strong> · ${Math.round(f.v/out*100)}%</span></div>
+      <div class="bar"><span style="width:${f.v/out*100}%;background:${f.c};border-radius:6px"></span></div>
+    </div>`).join(""); }
 
   // por categoría
   const cat={};
@@ -929,7 +958,8 @@ function renderResumen(){
 
 function renderMovs(){
   let ms = movsOfMonth(cur).slice();
-  if(movFilter!=="todos") ms = ms.filter(m=>m.tipo===movFilter);
+  if(movFilter==="ingreso") ms = ms.filter(m=>m.tipo==="ingreso");
+  else if(movFilter==="gasto") ms = ms.filter(m=>m.tipo!=="ingreso");
   ms.sort((a,b)=> (b.fecha||"").localeCompare(a.fecha||"") || (b.id>a.id?1:-1));
   const box=$("#movList");
   if(!ms.length){ box.innerHTML=`<div class="empty"><div class="big">📭</div>No hay movimientos este mes<br><span style="font-size:13px">Toca el botón + para agregar</span></div>`; return; }
@@ -961,7 +991,7 @@ function renderFijos(){
       const cuando = (f.frecuencia==="quincenal")
         ? `Quincenal · ${f.dia||15} y ${f.dia2||30}`
         : `Día ${f.dia||"?"}`;
-      const hastaTxt = f.hasta?` · hasta ${fechaCorta(f.hasta)}`:"";
+      const hastaTxt = (f.inicio?` · desde ${fechaCorta(f.inicio)}`:"")+(f.hasta?` · hasta ${fechaCorta(f.hasta)}`:"");
       return `<div class="fixrow">
         <div class="ic" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:${soft}">${ic}</div>
         <div class="mid"><div class="d">${esc(f.nombre)}</div>
@@ -979,34 +1009,54 @@ function renderCal(){
   const y=cur.getFullYear(), mo=cur.getMonth();
   const days=new Date(y,mo+1,0).getDate();
   const first=new Date(y,mo,1); let startDow=(first.getDay()+6)%7; // lunes=0
-  const byDay={}; const occs=[];
-  db.fijos.forEach(f=>{ ocurrenciasMes(f,y,mo).forEach(dt=>{ const d=dt.getDate(); (byDay[d]=byDay[d]||[]).push(f); occs.push({f,dt}); }); });
+  const info={};
+  movsOfMonth(cur).forEach(m=>{ if(!m.fecha)return; const d=+m.fecha.slice(8,10); (info[d]=info[d]||{movs:[],fijos:[]}).movs.push(m); });
+  db.fijos.forEach(f=>{ ocurrenciasMes(f,y,mo).forEach(dt=>{ const d=dt.getDate(); (info[d]=info[d]||{movs:[],fijos:[]}).fijos.push(f); }); });
   const t=new Date();
   const isThisMonth = t.getFullYear()===y && t.getMonth()===mo;
+  const mk=monthKey(cur);
+  if(!selDay || selDay.slice(0,7)!==mk) selDay = isThisMonth ? todayISO() : `${mk}-01`;
+  const selD=+selDay.slice(8,10);
   let html = ["L","M","M","J","V","S","D"].map(w=>`<div class="wd">${w}</div>`).join("");
   for(let i=0;i<startDow;i++) html+=`<div class="cell"></div>`;
   for(let d=1;d<=days;d++){
-    const has=byDay[d];
-    const dots = has ? has.slice(0,3).map(f=>`<i style="background:${f.tipo==="ingreso"?"var(--income)":"var(--payment)"}"></i>`).join("") : "";
-    html+=`<div class="cell ${has?"has":""} ${isThisMonth&&t.getDate()===d?"today":""}">${d}${has?`<div class="pts">${dots}</div>`:""}</div>`;
+    const inf=info[d]; const dots=[];
+    if(inf){ inf.movs.slice(0,3).forEach(m=>dots.push(m.tipo==="ingreso"?"var(--income)":"var(--expense)")); if(inf.fijos.length && dots.length<3) dots.push("var(--payment)"); }
+    html+=`<div class="cell ${inf?"has":""} ${isThisMonth&&t.getDate()===d?"today":""} ${d===selD?"sel":""}" data-d="${d}">${d}${dots.length?`<div class="pts">${dots.slice(0,3).map(c=>`<i style="background:${c}"></i>`).join("")}</div>`:""}</div>`;
   }
   $("#calGrid").innerHTML=html;
-
-  const list=$("#dueList");
-  if(!occs.length){ list.innerHTML=`<div class="empty" style="padding:16px">Agrega ingresos o gastos fijos para verlos aquí</div>`; return; }
-  occs.sort((a,b)=>a.dt-b.dt);
-  list.innerHTML = occs.map(({f,dt})=>{
-    const occIso=iso(dt); const pagada=ocurrenciaPagada(f.id,occIso); const esIng=f.tipo==="ingreso";
-    const soft = pagada?"var(--income-soft)":(esIng?"var(--income-soft)":"var(--payment-soft)");
-    const icon = pagada?"✅":(esIng?"⬆️":"📅");
-    return `<div class="fixrow">
-      <div class="ic" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:${soft}">${icon}</div>
-      <div class="mid"><div class="d">${esc(f.nombre)}</div><div class="s">${diaTexto(dt)} · ${fmt(f.monto)}</div></div>
-      ${pagada?`<span class="tag paidtag">${esIng?"Recibido":"Pagado"}</span>`
-        :`<button class="btn primary sm" data-pay="${f.id}" data-iso="${occIso}">${esIng?"Recibir":"Pagar"}</button>`}
-    </div>`;
-  }).join("");
-  $$("#dueList [data-pay]").forEach(el=>el.onclick=()=>pagarOcurrencia(el.dataset.pay, el.dataset.iso));
+  $$("#calGrid .cell[data-d]").forEach(el=>el.onclick=()=>{ selDay=`${mk}-${String(el.dataset.d).padStart(2,"0")}`; renderCal(); });
+  renderDayDetail(selDay, info[selD]);
+}
+function renderDayDetail(ds, inf){
+  $("#dayTitle").textContent = cap(fechaLarga(ds));
+  const box=$("#dayDetail");
+  const movs=((inf&&inf.movs)||[]).slice().sort((a,b)=>(b.id>a.id?1:-1));
+  const fijosPend=((inf&&inf.fijos)||[]).filter(f=>!ocurrenciaPagada(f.id,ds));
+  if(!movs.length && !fijosPend.length){ box.innerHTML=`<div class="empty" style="padding:16px">Sin movimientos este día</div>`; return; }
+  let html="";
+  if(movs.length) html+=movs.map(m=>movCalRow(m)).join("");
+  if(fijosPend.length) html+=`<div class="daygroup">Programado</div>`+fijosPend.map(f=>fijoDueRow(f,ds)).join("");
+  box.innerHTML=html;
+  box.querySelectorAll("[data-mid]").forEach(el=>el.onclick=()=>openMov(el.dataset.mid));
+  box.querySelectorAll("[data-pay]").forEach(el=>el.onclick=()=>pagarOcurrencia(el.dataset.pay, el.dataset.iso));
+}
+function movCalRow(m){
+  const sign=m.tipo==="ingreso"?"+":"−";
+  return `<div class="mov" data-mid="${m.id}">
+    <div class="ic" style="background:${tipoSoft(m.tipo)}">${tipoIcon(m.tipo)}</div>
+    <div class="mid"><div class="d">${esc(m.categoria||"Sin categoría")}</div>
+      <div class="s">${esc(m.desc||cap(m.tipo))}${m.medio?" · "+MEDIO_ICON[m.medio]+" "+MEDIOS[m.medio]:""}${m.auto?" · auto":""}</div></div>
+    <div class="val ${tipoClass(m.tipo)}">${sign}${fmt(m.monto)}</div>
+  </div>`;
+}
+function fijoDueRow(f,ds){
+  const esIng=f.tipo==="ingreso";
+  return `<div class="fixrow">
+    <div class="ic" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:${esIng?"var(--income-soft)":"var(--payment-soft)"}">${esIng?"⬆️":"📅"}</div>
+    <div class="mid"><div class="d">${esc(f.nombre)}</div><div class="s">Programado · ${fmt(f.monto)}</div></div>
+    <button class="btn primary sm" data-pay="${f.id}" data-iso="${ds}">${esIng?"Recibir":"Pagar"}</button>
+  </div>`;
 }
 
 const CAT_DEF={ingreso:["Salario","Extra","Reembolso","Intereses"],gasto:["Mercado","Restaurantes","Transporte","Ocio","Ropa","Salud","Hogar"],pago:["Arriendo","Servicios","Internet","Suscripciones","Tarjeta"]};
@@ -1086,14 +1136,14 @@ function openFix(id){
     $("#xNombre").value=f.nombre; $("#xMonto").value=f.monto;
     $("#xFrec").value=f.frecuencia||"mensual";
     $("#xDia").value=f.dia||""; $("#xDia2").value=f.dia2||"";
-    $("#xCat").value=f.categoria||""; $("#xHabil").checked=!!f.habil; $("#xHasta").value=f.hasta||"";
+    $("#xCat").value=f.categoria||""; $("#xHabil").checked=!!f.habil; $("#xInicio").value=f.inicio||""; $("#xHasta").value=f.hasta||"";
     $("#xMeta").innerHTML=metaOptionsHtml(f.metaId||"","— Ninguna —");
     $("#xDeuda").innerHTML=deudaOptionsHtml(f.deudaId||"");
     $("#fixDelete").style.display="block";
   }else{
     $("#fixTitle").textContent="Nuevo fijo"; newFixTipo="gasto";
     $("#xNombre").value=""; $("#xMonto").value=""; $("#xFrec").value="mensual";
-    $("#xDia").value=""; $("#xDia2").value=""; $("#xCat").value=""; $("#xHabil").checked=true; $("#xHasta").value="";
+    $("#xDia").value=""; $("#xDia2").value=""; $("#xCat").value=""; $("#xHabil").checked=true; $("#xInicio").value=""; $("#xHasta").value="";
     $("#xMeta").innerHTML=metaOptionsHtml("","— Ninguna —");
     $("#xDeuda").innerHTML=deudaOptionsHtml("");
     $("#fixDelete").style.display="none";
@@ -1106,7 +1156,7 @@ function saveFix(){
   if(!nombre){ toast("Escribe un nombre"); return; }
   if(!monto||monto<=0){ toast("Monto inválido"); return; }
   if(!dia||dia<1||dia>31){ toast("Día entre 1 y 31"); return; }
-  const data={nombre,monto,tipo:newFixTipo,frecuencia:frec,dia,categoria:$("#xCat").value.trim(),habil:$("#xHabil").checked,metaId:$("#xMeta").value||"",deudaId:$("#xDeuda").value||"",hasta:$("#xHasta").value||""};
+  const data={nombre,monto,tipo:newFixTipo,frecuencia:frec,dia,categoria:$("#xCat").value.trim(),habil:$("#xHabil").checked,metaId:$("#xMeta").value||"",deudaId:$("#xDeuda").value||"",inicio:$("#xInicio").value||"",hasta:$("#xHasta").value||""};
   if(frec==="quincenal"){ const d2=parseInt($("#xDia2").value); if(!d2||d2<1||d2>31){ toast("Segundo día entre 1 y 31"); return; } data.dia2=d2; }
   if(editFixId){ const f=db.fijos.find(x=>x.id===editFixId); Object.assign(f,data); if(frec!=="quincenal") delete f.dia2; }
   else{ db.fijos.push({id:uid(),desde:monthKey(new Date()),...data}); }
@@ -1268,7 +1318,7 @@ function renderDeudas(){
       const hoy=new Date(todayISO()+"T00:00:00"),fin=new Date(d.fecha+"T00:00:00");
       const dias=Math.ceil((fin-hoy)/86400000);
       if(dias<0){ plazoHtml=`<span class="ex" style="font-weight:600">⏰ Venció el ${fechaCorta(d.fecha)} (hace ${-dias} día(s))</span>`; }
-      else{ const req=saldo/Math.max(1,dias/30); const start=new Date((d.creado||todayISO())+"T00:00:00"); const tot=fin-start, frac=tot>0?Math.min(1,Math.max(0,(hoy-start)/tot)):0; const esp=total*frac; const alDia=pag>=esp-0.5;
+      else{ const req=saldo/Math.max(1,dias/30); const start=new Date((d.inicio||d.creado||todayISO())+"T00:00:00"); const tot=fin-start, frac=tot>0?Math.min(1,Math.max(0,(hoy-start)/tot)):0; const esp=total*frac; const alDia=pag>=esp-0.5;
         const estado=alDia?`<span class="in" style="font-weight:600">Vas al día ✓</span>`:`<span style="color:var(--payment);font-weight:600">Atrasado · deberías llevar ${fmt(esp)}</span>`;
         const urg=dias<=15?"var(--expense)":(dias<=45?"var(--payment)":"var(--muted)");
         plazoHtml=`📅 Límite ${fechaCorta(d.fecha)} · <span style="color:${urg};font-weight:600">faltan ${dias} día(s)</span><br>Paga ~${fmt(req)}/mes · ${estado}`; }
@@ -1306,16 +1356,17 @@ function renderAbonosDeuda(d){
 }
 function openDeuda(id){
   editDeudaId=id||null;
-  if(id){ const d=db.deudas.find(x=>x.id===id); if(!d)return; $("#deTitle").textContent="Editar deuda"; $("#eNombre").value=d.nombre; $("#eTotal").value=d.total; $("#eFecha").value=d.fecha||""; $("#eInicialFld").style.display="none"; $("#deudaDelete").style.display="block"; renderAbonosDeuda(d); }
-  else{ $("#deTitle").textContent="Nueva deuda"; $("#eNombre").value=""; $("#eTotal").value=""; $("#eInicial").value=""; $("#eFecha").value=""; $("#eInicialFld").style.display="block"; $("#deudaDelete").style.display="none"; $("#deAbonosBox").innerHTML=""; }
+  if(id){ const d=db.deudas.find(x=>x.id===id); if(!d)return; $("#deTitle").textContent="Editar deuda"; $("#eNombre").value=d.nombre; $("#eTotal").value=d.total; $("#eInicio").value=d.inicio||""; $("#eFecha").value=d.fecha||""; $("#eInicialFld").style.display="none"; $("#deudaDelete").style.display="block"; renderAbonosDeuda(d); }
+  else{ $("#deTitle").textContent="Nueva deuda"; $("#eNombre").value=""; $("#eTotal").value=""; $("#eInicial").value=""; $("#eInicio").value=""; $("#eFecha").value=""; $("#eInicialFld").style.display="block"; $("#deudaDelete").style.display="none"; $("#deAbonosBox").innerHTML=""; }
   openOverlay("#ovDeuda");
 }
 function saveDeuda(){
   const nombre=$("#eNombre").value.trim(); const total=parseFloat($("#eTotal").value);
   if(!nombre){toast("Escribe un nombre");return;} if(!total||total<=0){toast("Monto inválido");return;}
   const fecha=$("#eFecha").value||"";
-  if(editDeudaId){ const d=db.deudas.find(x=>x.id===editDeudaId); d.nombre=nombre; d.total=total; d.fecha=fecha; }
-  else{ const ini=parseFloat($("#eInicial").value)||0; const d={id:uid(),nombre,total,fecha,pagado:ini,abonos:[],creado:todayISO()}; if(ini>0) d.abonos.push({id:uid(),monto:ini,fecha:todayISO(),nota:"Ya pagado"}); db.deudas.push(d); }
+  const inicio=$("#eInicio").value||"";
+  if(editDeudaId){ const d=db.deudas.find(x=>x.id===editDeudaId); d.nombre=nombre; d.total=total; d.fecha=fecha; d.inicio=inicio; }
+  else{ const ini=parseFloat($("#eInicial").value)||0; const d={id:uid(),nombre,total,fecha,inicio,pagado:ini,abonos:[],creado:todayISO()}; if(ini>0) d.abonos.push({id:uid(),monto:ini,fecha:todayISO(),nota:"Ya pagado"}); db.deudas.push(d); }
   save(); closeOverlays(); renderDeudas(); toast("Guardado ✓");
 }
 function delDeuda(){ if(!editDeudaId)return; if(!confirm("¿Eliminar esta deuda y su historial?"))return; db.deudas=db.deudas.filter(x=>x.id!==editDeudaId); save(); closeOverlays(); renderDeudas(); toast("Eliminada"); }
