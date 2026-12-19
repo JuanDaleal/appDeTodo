@@ -296,16 +296,32 @@
     </div>
   </section>
 
-  <!-- METAS -->
+  <!-- METAS / DEUDAS -->
   <section class="view" id="v-metas">
-    <div class="card" id="metasHead" style="display:none">
-      <div class="kpis" style="grid-template-columns:1fr 1fr">
-        <div class="kpi"><div class="t">🎯 Ahorrado</div><div class="v" id="mTotal">$0</div></div>
-        <div class="kpi"><div class="t">🏁 Completadas</div><div class="v" id="mDone">0</div></div>
-      </div>
+    <div class="seg" id="metasSeg">
+      <button data-s="ahorro" class="on">🎯 Ahorro</button>
+      <button data-s="deudas">💳 Deudas</button>
     </div>
-    <div id="metasList"></div>
-    <button class="btn ghost" id="addMeta" style="margin-top:4px">+ Nueva meta de ahorro</button>
+    <div id="paneAhorro">
+      <div class="card" id="metasHead" style="display:none">
+        <div class="kpis" style="grid-template-columns:1fr 1fr">
+          <div class="kpi"><div class="t">🎯 Ahorrado</div><div class="v" id="mTotal">$0</div></div>
+          <div class="kpi"><div class="t">🏁 Completadas</div><div class="v" id="mDone">0</div></div>
+        </div>
+      </div>
+      <div id="metasList"></div>
+      <button class="btn ghost" id="addMeta" style="margin-top:4px">+ Nueva meta de ahorro</button>
+    </div>
+    <div id="paneDeudas" style="display:none">
+      <div class="card" id="deudasHead" style="display:none">
+        <div class="kpis" style="grid-template-columns:1fr 1fr">
+          <div class="kpi"><div class="t">💳 Saldo total</div><div class="v ex" id="dTotal">$0</div></div>
+          <div class="kpi"><div class="t">✅ Saldadas</div><div class="v" id="dDone">0</div></div>
+        </div>
+      </div>
+      <div id="deudasList"></div>
+      <button class="btn ghost" id="addDeuda" style="margin-top:4px">+ Nueva deuda</button>
+    </div>
   </section>
 
   <!-- HÁBITOS: Hoy -->
@@ -403,6 +419,8 @@
       <input type="text" id="xCat" list="catList" placeholder="Ej: Vivienda, Salario…"></label>
     <label class="fld"><span>Abonar a una meta (opcional)</span>
       <select id="xMeta"></select></label>
+    <label class="fld"><span>Pagar una deuda (opcional)</span>
+      <select id="xDeuda"></select></label>
     <label class="fld" style="display:flex;align-items:center;gap:10px;background:var(--bg);padding:12px;border-radius:12px">
       <input type="checkbox" id="xHabil" style="width:20px;height:20px;flex:none">
       <span style="margin:0;font-weight:500;color:var(--ink)">Ajustar a día hábil (si cae finde o festivo, usar el día hábil anterior)</span></label>
@@ -505,6 +523,48 @@
   </div>
 </div>
 
+<!-- Sheet: deuda -->
+<div class="overlay" id="ovDeuda">
+  <div class="sheet">
+    <div class="grab"></div>
+    <h3 id="deTitle">Nueva deuda</h3>
+    <label class="fld"><span>Nombre</span>
+      <input type="text" id="eNombre" placeholder="Ej: Tarjeta, Préstamo, Carro…"></label>
+    <div class="row2">
+      <label class="fld"><span>Monto total</span>
+        <input type="number" inputmode="decimal" id="eTotal" placeholder="0" step="any"></label>
+      <label class="fld" id="eInicialFld"><span>Ya pagué (opcional)</span>
+        <input type="number" inputmode="decimal" id="eInicial" placeholder="0" step="any"></label>
+    </div>
+    <label class="fld"><span>Fecha límite para saldarla (opcional)</span>
+      <input type="date" id="eFecha"></label>
+    <div id="deAbonosBox"></div>
+    <div class="sheetbtns">
+      <button class="btn ghost" id="deudaCancel">Cancelar</button>
+      <button class="btn primary" id="deudaSave">Guardar</button>
+    </div>
+    <button class="btn danger" id="deudaDelete" style="margin-top:10px;display:none">Eliminar deuda</button>
+  </div>
+</div>
+
+<!-- Sheet: pago a deuda -->
+<div class="overlay" id="ovPago">
+  <div class="sheet">
+    <div class="grab"></div>
+    <h3 id="pagoTitle">Pagar a la deuda</h3>
+    <label class="fld"><span>Monto del pago</span>
+      <input type="number" inputmode="decimal" id="pMonto" class="amtinput" placeholder="0" step="any"></label>
+    <label class="fld"><span>Fecha</span>
+      <input type="date" id="pFecha"></label>
+    <label class="fld"><span>Nota (opcional)</span>
+      <input type="text" id="pNota" placeholder="Ej: cuota de enero"></label>
+    <div class="sheetbtns">
+      <button class="btn ghost" id="pagoCancel">Cancelar</button>
+      <button class="btn primary" id="pagoSave">Registrar pago</button>
+    </div>
+  </div>
+</div>
+
 <!-- Sheet: categorías -->
 <div class="overlay" id="ovCat">
   <div class="sheet">
@@ -565,7 +625,8 @@ const KEY = "miapp_finanzas_v1";
 let db = { movs: [], fijos: [], metas: [], cfg: { ajuste: "prevHol" } };
 function load(){ try{ const r = localStorage.getItem(KEY); if(r) db = JSON.parse(r); }catch(e){}
   if(!db.movs) db.movs=[]; if(!db.fijos) db.fijos=[]; if(!db.metas) db.metas=[]; if(!db.cfg) db.cfg={ajuste:"prevHol"}; if(!db.cats) db.cats={ingreso:[],gasto:[],pago:[]};
-  if(!db.habitos) db.habitos=[]; if(!db.tareas) db.tareas=[]; if(!db.hlog) db.hlog={}; if(!db.ui) db.ui={cat:"fin"}; }
+  if(!db.habitos) db.habitos=[]; if(!db.tareas) db.tareas=[]; if(!db.hlog) db.hlog={}; if(!db.ui) db.ui={cat:"fin"};
+  if(!db.deudas) db.deudas=[]; }
 function save(){ localStorage.setItem(KEY, JSON.stringify(db)); }
 load();
 
@@ -573,7 +634,7 @@ let cur = new Date(); cur.setDate(1);              // mes visible
 let curView = "resumen";
 let movFilter = "todos";
 let editMovId = null, editFixId = null, newTipo = "gasto";
-let editMetaId = null, abonoMetaId = null, newFixTipo = "gasto", pTmp = null;
+let editMetaId = null, abonoMetaId = null, newFixTipo = "gasto", pTmp = null, editDeudaId = null, pagoDeudaId = null;
 
 /* ---------- Utilidades ---------- */
 const fmt = n => new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:0}).format(n||0);
@@ -650,7 +711,8 @@ function pagarOcurrencia(fid, occIso){
   const esIng=f.tipo==="ingreso";
   const mov={id:uid(),tipo:esIng?"ingreso":"pago",monto:f.monto,categoria:f.categoria||f.nombre,desc:f.nombre,fecha:occIso,fijoId:f.id};
   if(f.metaId){ mov.metaId=f.metaId; mov.metaDelta=+f.monto; }
-  db.movs.push(mov); if(f.metaId) aplicarMeta(mov);
+  if(f.deudaId){ mov.deudaId=f.deudaId; mov.deudaDelta=+f.monto; }
+  db.movs.push(mov); if(f.metaId) aplicarMeta(mov); if(f.deudaId) aplicarDeuda(mov);
   save(); renderAll(); toast(esIng?"Ingreso registrado ✓":"Pago registrado ✓");
 }
 function fijosPendientesMonto(d){
@@ -676,7 +738,8 @@ function autoRegistrar(){
         if(occIso<=hoy && !ocurrenciaPagada(f.id,occIso) && !(f.skip&&f.skip.includes(occIso))){
           const mov={id:uid(),tipo:f.tipo==="ingreso"?"ingreso":"pago",monto:f.monto,categoria:f.categoria||f.nombre,desc:f.nombre,fecha:occIso,fijoId:f.id,auto:true};
           if(f.metaId){ mov.metaId=f.metaId; mov.metaDelta=+f.monto; }
-          db.movs.push(mov); if(f.metaId) aplicarMeta(mov);
+          if(f.deudaId){ mov.deudaId=f.deudaId; mov.deudaDelta=+f.monto; }
+          db.movs.push(mov); if(f.metaId) aplicarMeta(mov); if(f.deudaId) aplicarDeuda(mov);
           changed=true;
         }
       });
@@ -823,7 +886,7 @@ function presupSave(){
 /* ---------- Render ---------- */
 function renderAll(){
   $("#mlabel").textContent = MESES[cur.getMonth()]+" "+cur.getFullYear();
-  renderResumen(); renderPresupuesto(); renderMovs(); renderFijos(); renderMetas(); renderCal();
+  renderResumen(); renderPresupuesto(); renderMovs(); renderFijos(); renderMetas(); renderDeudas(); renderCal();
   renderHoy(); renderHabList(); renderTareas(); renderProgreso();
 }
 
@@ -1009,7 +1072,7 @@ function saveMov(){
 function delMov(){ if(!editMovId)return;
   const m=db.movs.find(x=>x.id===editMovId);
   if(m&&m.fijoId){ const f=db.fijos.find(x=>x.id===m.fijoId); if(f){ f.skip=f.skip||[]; if(!f.skip.includes(m.fecha)) f.skip.push(m.fecha); } }
-  revertirMeta(editMovId);
+  revertirMeta(editMovId); revertirDeuda(editMovId);
   db.movs=db.movs.filter(x=>x.id!==editMovId); save(); closeOverlays(); renderAll(); toast("Eliminado"); }
 
 /* ---------- Acciones fijo ---------- */
@@ -1025,12 +1088,14 @@ function openFix(id){
     $("#xDia").value=f.dia||""; $("#xDia2").value=f.dia2||"";
     $("#xCat").value=f.categoria||""; $("#xHabil").checked=!!f.habil; $("#xHasta").value=f.hasta||"";
     $("#xMeta").innerHTML=metaOptionsHtml(f.metaId||"","— Ninguna —");
+    $("#xDeuda").innerHTML=deudaOptionsHtml(f.deudaId||"");
     $("#fixDelete").style.display="block";
   }else{
     $("#fixTitle").textContent="Nuevo fijo"; newFixTipo="gasto";
     $("#xNombre").value=""; $("#xMonto").value=""; $("#xFrec").value="mensual";
     $("#xDia").value=""; $("#xDia2").value=""; $("#xCat").value=""; $("#xHabil").checked=true; $("#xHasta").value="";
     $("#xMeta").innerHTML=metaOptionsHtml("","— Ninguna —");
+    $("#xDeuda").innerHTML=deudaOptionsHtml("");
     $("#fixDelete").style.display="none";
   }
   setFixTipoSeg(); toggleFrec(); setCatList(newFixTipo); openOverlay("#ovFix");
@@ -1041,7 +1106,7 @@ function saveFix(){
   if(!nombre){ toast("Escribe un nombre"); return; }
   if(!monto||monto<=0){ toast("Monto inválido"); return; }
   if(!dia||dia<1||dia>31){ toast("Día entre 1 y 31"); return; }
-  const data={nombre,monto,tipo:newFixTipo,frecuencia:frec,dia,categoria:$("#xCat").value.trim(),habil:$("#xHabil").checked,metaId:$("#xMeta").value||"",hasta:$("#xHasta").value||""};
+  const data={nombre,monto,tipo:newFixTipo,frecuencia:frec,dia,categoria:$("#xCat").value.trim(),habil:$("#xHabil").checked,metaId:$("#xMeta").value||"",deudaId:$("#xDeuda").value||"",hasta:$("#xHasta").value||""};
   if(frec==="quincenal"){ const d2=parseInt($("#xDia2").value); if(!d2||d2<1||d2>31){ toast("Segundo día entre 1 y 31"); return; } data.dia2=d2; }
   if(editFixId){ const f=db.fijos.find(x=>x.id===editFixId); Object.assign(f,data); if(frec!=="quincenal") delete f.dia2; }
   else{ db.fijos.push({id:uid(),desde:monthKey(new Date()),...data}); }
@@ -1183,6 +1248,81 @@ function delAbono(abId){
   save(); renderAbonos(m); renderMetas(); toast("Abono eliminado");
 }
 
+/* ---------- Deudas (saldo que se reduce) ---------- */
+function deudaOptionsHtml(sel){ return `<option value="">— Ninguna —</option>`+db.deudas.map(d=>`<option value="${d.id}" ${d.id===(sel||"")?"selected":""}>${esc(d.nombre)}</option>`).join(""); }
+function migrarDeudas(){ let ch=false; db.deudas.forEach(d=>{ if(!d.creado){ d.creado=(d.abonos&&d.abonos.length)?d.abonos.map(a=>a.fecha).filter(Boolean).sort()[0]||todayISO():todayISO(); ch=true; } }); if(ch) save(); }
+function aplicarDeuda(mov){ if(!mov.deudaId||!mov.deudaDelta)return; const d=db.deudas.find(x=>x.id===mov.deudaId); if(!d)return; if(!d.abonos)d.abonos=[]; d.abonos.push({id:uid(),monto:mov.deudaDelta,fecha:mov.fecha,nota:"Pago: "+(mov.desc||mov.categoria||""),movId:mov.id}); d.pagado=(+d.pagado||0)+mov.deudaDelta; }
+function revertirDeuda(movId){ db.deudas.forEach(d=>{ if(!d.abonos)return; const i=d.abonos.findIndex(a=>a.movId===movId); if(i>=0){ d.pagado=(+d.pagado||0)-(+d.abonos[i].monto||0); d.abonos.splice(i,1); } }); }
+function setMetasSeg(s){ $$("#metasSeg button").forEach(b=>b.classList.toggle("on",b.dataset.s===s)); $("#paneAhorro").style.display=s==="ahorro"?"block":"none"; $("#paneDeudas").style.display=s==="deudas"?"block":"none"; }
+function renderDeudas(){
+  const box=$("#deudasList"), head=$("#deudasHead");
+  if(!db.deudas.length){ head.style.display="none"; box.innerHTML=`<div class="card"><div class="empty"><div class="big">💳</div>Sin deudas registradas<br><span style="font-size:13px">Agrega una y ve cómo la reduces</span></div></div>`; return; }
+  let totSaldo=0, saldadas=0;
+  box.innerHTML=db.deudas.map(d=>{
+    const total=+d.total||0, pag=+d.pagado||0, saldo=Math.max(0,total-pag); totSaldo+=saldo;
+    const pct=total>0?Math.max(0,Math.min(100,pag/total*100)):0;
+    const saldada=total>0&&pag>=total; if(saldada)saldadas++;
+    const col=saldada?"var(--income)":"var(--expense)";
+    let plazoHtml="";
+    if(d.fecha&&!saldada){
+      const hoy=new Date(todayISO()+"T00:00:00"),fin=new Date(d.fecha+"T00:00:00");
+      const dias=Math.ceil((fin-hoy)/86400000);
+      if(dias<0){ plazoHtml=`<span class="ex" style="font-weight:600">⏰ Venció el ${fechaCorta(d.fecha)} (hace ${-dias} día(s))</span>`; }
+      else{ const req=saldo/Math.max(1,dias/30); const start=new Date((d.creado||todayISO())+"T00:00:00"); const tot=fin-start, frac=tot>0?Math.min(1,Math.max(0,(hoy-start)/tot)):0; const esp=total*frac; const alDia=pag>=esp-0.5;
+        const estado=alDia?`<span class="in" style="font-weight:600">Vas al día ✓</span>`:`<span style="color:var(--payment);font-weight:600">Atrasado · deberías llevar ${fmt(esp)}</span>`;
+        const urg=dias<=15?"var(--expense)":(dias<=45?"var(--payment)":"var(--muted)");
+        plazoHtml=`📅 Límite ${fechaCorta(d.fecha)} · <span style="color:${urg};font-weight:600">faltan ${dias} día(s)</span><br>Paga ~${fmt(req)}/mes · ${estado}`; }
+    }
+    return `<div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+        <div style="min-width:0"><div style="font-weight:700;font-size:16px">${saldada?"✅":"💳"} ${esc(d.nombre)}</div>
+          <div style="font-size:13px;color:var(--muted);margin-top:2px">Pagado ${fmt(pag)} de ${fmt(total)}</div></div>
+        <div style="text-align:right"><div style="font-size:11px;color:var(--muted)">Saldo</div><div style="font-weight:800;font-size:18px;color:${col}">${fmt(saldo)}</div></div>
+      </div>
+      <div class="bar" style="margin-top:10px;height:12px"><span style="width:${pct}%;background:${col}"></span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:10px">
+        <div style="font-size:13px;color:var(--muted);min-width:0">${saldada?'<span class="in" style="font-weight:600">¡Deuda saldada! 🎉</span>':`${Math.round(pct)}% pagado`}${plazoHtml?`<br>${plazoHtml}`:""}</div>
+        <div style="display:flex;gap:8px;flex:none">
+          <button class="iconbtn" style="background:var(--bg);color:var(--ink);width:36px;height:36px" data-dedit="${d.id}">✏️</button>
+          ${saldada?"":`<button class="btn primary sm" data-dpay="${d.id}">+ Pagar</button>`}
+        </div>
+      </div></div>`;
+  }).join("");
+  head.style.display="block";
+  $("#dTotal").textContent=fmt(totSaldo); $("#dDone").textContent=`${saldadas}/${db.deudas.length}`;
+  $$("#deudasList [data-dpay]").forEach(el=>el.onclick=()=>openPagoDeuda(el.dataset.dpay));
+  $$("#deudasList [data-dedit]").forEach(el=>el.onclick=()=>openDeuda(el.dataset.dedit));
+}
+function renderAbonosDeuda(d){
+  const box=$("#deAbonosBox");
+  if(!d.abonos||!d.abonos.length){ box.innerHTML=`<div style="font-size:12px;color:var(--muted);margin:2px 0 14px">Aún no has pagado a esta deuda.</div>`; return; }
+  box.innerHTML=`<div style="font-size:12px;color:var(--muted);margin:6px 0 4px;font-weight:600">PAGOS</div>`+d.abonos.slice().reverse().map(a=>{ const lig=!!a.movId;
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)">
+      <div style="min-width:0"><div style="font-weight:600;font-size:14px;color:var(--income)">${fmt(a.monto)}</div>
+        <div style="font-size:12px;color:var(--muted)">${fechaLarga(a.fecha)}${a.nota?" · "+esc(a.nota):""}</div></div>
+      ${lig?`<span style="font-size:11px;color:var(--muted);flex:none">🔗</span>`:`<button class="iconbtn" style="background:var(--bg);color:var(--expense);width:32px;height:32px;flex:none" data-deldab="${a.id}">✕</button>`}
+    </div>`; }).join("")+`<div style="height:12px"></div>`;
+  box.querySelectorAll("[data-deldab]").forEach(el=>el.onclick=()=>delPagoDeuda(el.dataset.deldab));
+}
+function openDeuda(id){
+  editDeudaId=id||null;
+  if(id){ const d=db.deudas.find(x=>x.id===id); if(!d)return; $("#deTitle").textContent="Editar deuda"; $("#eNombre").value=d.nombre; $("#eTotal").value=d.total; $("#eFecha").value=d.fecha||""; $("#eInicialFld").style.display="none"; $("#deudaDelete").style.display="block"; renderAbonosDeuda(d); }
+  else{ $("#deTitle").textContent="Nueva deuda"; $("#eNombre").value=""; $("#eTotal").value=""; $("#eInicial").value=""; $("#eFecha").value=""; $("#eInicialFld").style.display="block"; $("#deudaDelete").style.display="none"; $("#deAbonosBox").innerHTML=""; }
+  openOverlay("#ovDeuda");
+}
+function saveDeuda(){
+  const nombre=$("#eNombre").value.trim(); const total=parseFloat($("#eTotal").value);
+  if(!nombre){toast("Escribe un nombre");return;} if(!total||total<=0){toast("Monto inválido");return;}
+  const fecha=$("#eFecha").value||"";
+  if(editDeudaId){ const d=db.deudas.find(x=>x.id===editDeudaId); d.nombre=nombre; d.total=total; d.fecha=fecha; }
+  else{ const ini=parseFloat($("#eInicial").value)||0; const d={id:uid(),nombre,total,fecha,pagado:ini,abonos:[],creado:todayISO()}; if(ini>0) d.abonos.push({id:uid(),monto:ini,fecha:todayISO(),nota:"Ya pagado"}); db.deudas.push(d); }
+  save(); closeOverlays(); renderDeudas(); toast("Guardado ✓");
+}
+function delDeuda(){ if(!editDeudaId)return; if(!confirm("¿Eliminar esta deuda y su historial?"))return; db.deudas=db.deudas.filter(x=>x.id!==editDeudaId); save(); closeOverlays(); renderDeudas(); toast("Eliminada"); }
+function openPagoDeuda(id){ pagoDeudaId=id; const d=db.deudas.find(x=>x.id===id); if(!d)return; $("#pagoTitle").textContent="Pagar: "+d.nombre; $("#pMonto").value=""; $("#pFecha").value=todayISO(); $("#pNota").value=""; openOverlay("#ovPago"); setTimeout(()=>$("#pMonto").focus(),250); }
+function savePagoDeuda(){ const d=db.deudas.find(x=>x.id===pagoDeudaId); if(!d)return; const monto=parseFloat($("#pMonto").value); if(!monto||monto<=0){toast("Monto inválido");return;} if(!d.abonos)d.abonos=[]; d.abonos.push({id:uid(),monto,fecha:$("#pFecha").value||todayISO(),nota:$("#pNota").value.trim()}); d.pagado=(+d.pagado||0)+monto; const saldada=d.pagado>=(+d.total||0); save(); closeOverlays(); renderDeudas(); toast(saldada?"¡Deuda saldada! 🎉":"Pago registrado ✓"); }
+function delPagoDeuda(abId){ const d=db.deudas.find(x=>x.id===editDeudaId); if(!d||!d.abonos)return; const a=d.abonos.find(x=>x.id===abId); if(!a)return; d.abonos=d.abonos.filter(x=>x.id!==abId); d.pagado=Math.max(0,(+d.pagado||0)-(+a.monto||0)); save(); renderAbonosDeuda(d); renderDeudas(); toast("Pago eliminado"); }
+
 /* ---------- Overlays ---------- */
 function openOverlay(sel){ closeOverlays(); $(sel).classList.add("open"); }
 function closeOverlays(){ $$(".overlay").forEach(o=>o.classList.remove("open")); }
@@ -1232,7 +1372,7 @@ function expCsv(){
 }
 function impJson(file){ const r=new FileReader(); r.onload=()=>{ try{ const d=JSON.parse(r.result);
   if(!d.movs&&!d.fijos&&!d.metas) throw 0; if(!confirm("Esto reemplazará tus datos actuales. ¿Continuar?"))return;
-  db={movs:d.movs||[],fijos:d.fijos||[],metas:d.metas||[],cfg:d.cfg||db.cfg||{ajuste:"prevHol"},presup:d.presup||db.presup,cats:d.cats||db.cats||{ingreso:[],gasto:[],pago:[]},habitos:d.habitos||[],tareas:d.tareas||[],hlog:d.hlog||{},ui:d.ui||db.ui||{cat:"fin"}}; migrarMetas(); migrarPresup(); renderAll(); closeOverlays(); toast("Datos restaurados ✓");
+  db={movs:d.movs||[],fijos:d.fijos||[],metas:d.metas||[],cfg:d.cfg||db.cfg||{ajuste:"prevHol"},presup:d.presup||db.presup,cats:d.cats||db.cats||{ingreso:[],gasto:[],pago:[]},deudas:d.deudas||[],habitos:d.habitos||[],tareas:d.tareas||[],hlog:d.hlog||{},ui:d.ui||db.ui||{cat:"fin"}}; migrarMetas(); migrarDeudas(); migrarPresup(); renderAll(); closeOverlays(); toast("Datos restaurados ✓");
   }catch(e){ toast("Archivo no válido"); } }; r.readAsText(file); }
 
 /* ---------- Eventos ---------- */
@@ -1249,6 +1389,10 @@ $("#fixSave").onclick=saveFix; $("#fixCancel").onclick=closeOverlays; $("#fixDel
 $("#addMeta").onclick=()=>openMeta();
 $("#metaSave").onclick=saveMeta; $("#metaCancel").onclick=closeOverlays; $("#metaDelete").onclick=delMeta;
 $("#abonoSave").onclick=saveAbono; $("#abonoCancel").onclick=closeOverlays;
+$("#metasSeg").onclick=e=>{ const b=e.target.closest("button"); if(!b)return; setMetasSeg(b.dataset.s); };
+$("#addDeuda").onclick=()=>openDeuda();
+$("#deudaSave").onclick=saveDeuda; $("#deudaCancel").onclick=closeOverlays; $("#deudaDelete").onclick=delDeuda;
+$("#pagoSave").onclick=savePagoDeuda; $("#pagoCancel").onclick=closeOverlays;
 $("#movFilter").onclick=e=>{ const b=e.target.closest(".chip"); if(!b)return; movFilter=b.dataset.f;
   $$("#movFilter .chip").forEach(c=>c.classList.toggle("on",c===b)); renderMovs(); };
 $("#btnMenu").onclick=()=>openOverlay("#ovMenu");
@@ -1264,7 +1408,7 @@ $("#pAddGrupo").onclick=()=>{ pTmp.grupos.push({id:uid(),nombre:"Nuevo grupo",pc
 $("#expJson").onclick=expJson; $("#expCsv").onclick=expCsv;
 $("#impJson").onclick=()=>$("#impFile").click();
 $("#impFile").onchange=e=>{ if(e.target.files[0]) impJson(e.target.files[0]); e.target.value=""; };
-$("#wipe").onclick=()=>{ if(confirm("¿Borrar TODOS los datos de la app (finanzas y hábitos)? Esto no se puede deshacer.")){ db={movs:[],fijos:[],metas:[],cfg:db.cfg||{ajuste:"prevHol"},presup:db.presup,cats:db.cats,habitos:[],tareas:[],hlog:{},ui:db.ui||{cat:"fin"}}; save(); renderAll(); closeOverlays(); toast("Datos borrados"); } };
+$("#wipe").onclick=()=>{ if(confirm("¿Borrar TODOS los datos de la app (finanzas y hábitos)? Esto no se puede deshacer.")){ db={movs:[],fijos:[],metas:[],deudas:[],cfg:db.cfg||{ajuste:"prevHol"},presup:db.presup,cats:db.cats,habitos:[],tareas:[],hlog:{},ui:db.ui||{cat:"fin"}}; save(); renderAll(); closeOverlays(); toast("Datos borrados"); } };
 
 /* ---------- Hábitos y tareas (gamificado) ---------- */
 let appCat="fin";
@@ -1488,6 +1632,7 @@ $("#tPrioSeg").onclick=e=>{ const b=e.target.closest("button"); if(!b)return; tP
 
 /* ---------- Inicio ---------- */
 migrarMetas();
+migrarDeudas();
 migrarFijos();
 autoRegistrar();
 migrarPresup();
