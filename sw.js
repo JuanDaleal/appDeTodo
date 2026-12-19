@@ -1,5 +1,5 @@
-/* Service worker: guarda la app en el teléfono para que funcione sin internet. */
-const CACHE = "finanzas-v1";
+/* Service worker: la app funciona sin internet y se actualiza sola al abrir con conexión. */
+const CACHE = "appdetodo-v2";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (e) => {
@@ -16,18 +16,16 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+// Red primero: con internet trae lo último (y lo guarda); sin internet usa lo guardado.
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   e.respondWith(
-    caches.match(e.request).then((hit) =>
-      hit ||
-      fetch(e.request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match("./index.html"))
-    )
+    fetch(e.request)
+      .then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+        return res;
+      })
+      .catch(() => caches.match(e.request).then((hit) => hit || caches.match("./index.html")))
   );
 });
