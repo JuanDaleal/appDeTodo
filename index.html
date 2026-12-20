@@ -403,10 +403,11 @@
     <div class="seg" id="tipoSeg">
       <button data-t="gasto" class="on gasto">Gasto</button>
       <button data-t="ingreso">Ingreso</button>
+      <button data-t="traspaso">Traspaso</button>
     </div>
     <label class="fld"><span>Monto</span>
       <input type="number" inputmode="decimal" id="fMonto" class="amtinput" placeholder="0" step="any"></label>
-    <label class="fld"><span>Categoría</span>
+    <label class="fld" id="catFld"><span>Categoría</span>
       <input type="text" id="fCat" list="catList" placeholder="Ej: Mercado, Arriendo, Salario…">
       <datalist id="catList"></datalist></label>
     <label class="fld"><span>Descripción (opcional)</span>
@@ -415,6 +416,8 @@
       <input type="date" id="fFecha"></label>
     <label class="fld" id="cuentaFld"><span id="cuentaLbl">¿De qué cuenta salió?</span>
       <select id="fCuenta"></select></label>
+    <label class="fld" id="cuentaDestinoFld" style="display:none"><span>¿A qué cuenta?</span>
+      <select id="fCuentaDestino"></select></label>
     <label class="fld" id="metaOrigenFld" style="display:none"><span>¿De qué meta sale?</span>
       <select id="fMetaOrigen"></select></label>
     <div class="sheetbtns">
@@ -431,8 +434,9 @@
     <div class="grab"></div>
     <h3 id="fixTitle">Nuevo fijo</h3>
     <div class="seg" id="fixTipoSeg">
-      <button data-ft="gasto" class="on gasto">Gasto fijo</button>
-      <button data-ft="ingreso">Ingreso fijo</button>
+      <button data-ft="gasto" class="on gasto">Gasto</button>
+      <button data-ft="ingreso">Ingreso</button>
+      <button data-ft="traspaso">Traspaso</button>
     </div>
     <label class="fld"><span>Nombre</span>
       <input type="text" id="xNombre" placeholder="Ej: Arriendo, Nómina, Netflix…"></label>
@@ -461,8 +465,10 @@
       <select id="xMeta"></select></label>
     <label class="fld"><span>Pagar una deuda (opcional)</span>
       <select id="xDeuda"></select></label>
-    <label class="fld"><span>Cuenta (opcional)</span>
+    <label class="fld"><span id="xCuentaLbl">Cuenta (opcional)</span>
       <select id="xCuenta"></select></label>
+    <label class="fld" id="xCuentaDestinoFld" style="display:none"><span>A cuenta</span>
+      <select id="xCuentaDestino"></select></label>
     <label class="fld" style="display:flex;align-items:center;gap:10px;background:var(--bg);padding:12px;border-radius:12px">
       <input type="checkbox" id="xHabil" style="width:20px;height:20px;flex:none">
       <span style="margin:0;font-weight:500;color:var(--ink)">Ajustar a día hábil (si cae finde o festivo, usar el día hábil anterior)</span></label>
@@ -730,9 +736,9 @@ const monthKey = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")
 const todayISO = () => { const d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
 const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const MESES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
-const tipoIcon = t => t==="ingreso"?"⬆️":t==="pago"?"🧾":"🛒";
-const tipoClass = t => t==="ingreso"?"in":t==="pago"?"pa":"ex";
-const tipoSoft = t => t==="ingreso"?"var(--income-soft)":t==="pago"?"var(--payment-soft)":"var(--expense-soft)";
+const tipoIcon = t => t==="ingreso"?"⬆️":t==="traspaso"?"🔄":t==="pago"?"🧾":"🛒";
+const tipoClass = t => t==="ingreso"?"in":t==="traspaso"?"":t==="pago"?"pa":"ex";
+const tipoSoft = t => t==="ingreso"?"var(--income-soft)":t==="traspaso"?"var(--line)":t==="pago"?"var(--payment-soft)":"var(--expense-soft)";
 const MEDIOS = {debito:"Débito",credito:"Crédito",deuda:"Deuda",ahorro:"Ahorro"};
 const MEDIO_ICON = {debito:"🏦",credito:"💳",deuda:"📉",ahorro:"🐷"};
 function metaOptionsHtml(sel,placeholder){ return `<option value="">${placeholder||"— Ninguna —"}</option>`+db.metas.map(m=>`<option value="${m.id}" ${m.id===(sel||"")?"selected":""}>${esc(m.nombre)}</option>`).join(""); }
@@ -797,6 +803,7 @@ function ocurrenciasMes(f, y, mo){
 function ocurrenciaPagada(fid, occIso){ return db.movs.some(m=>m.fijoId===fid && m.fecha===occIso); }
 function pagarOcurrencia(fid, occIso){
   const f=db.fijos.find(x=>x.id===fid); if(!f)return;
+  if(f.tipo==="traspaso"){ db.movs.push({id:uid(),tipo:"traspaso",monto:f.monto,categoria:"Traspaso",desc:f.nombre,fecha:occIso,fijoId:f.id,cuentaId:f.cuentaId,cuentaDestino:f.cuentaDestino}); save(); renderAll(); toast("Traspaso registrado ✓"); return; }
   const esIng=f.tipo==="ingreso";
   const mov={id:uid(),tipo:esIng?"ingreso":"gasto",monto:f.monto,categoria:f.categoria||f.nombre,desc:f.nombre,fecha:occIso,fijoId:f.id};
   if(f.metaId){ mov.metaId=f.metaId; mov.metaDelta=+f.monto; }
@@ -807,7 +814,7 @@ function pagarOcurrencia(fid, occIso){
 }
 function fijosPendientesMonto(d){
   const y=d.getFullYear(), mo=d.getMonth(); let tot=0;
-  db.fijos.forEach(f=>{ if(f.tipo==="ingreso") return; ocurrenciasMes(f,y,mo).forEach(dt=>{ if(!ocurrenciaPagada(f.id,iso(dt))) tot+=(+f.monto||0); }); });
+  db.fijos.forEach(f=>{ if(f.tipo==="ingreso"||f.tipo==="traspaso") return; ocurrenciasMes(f,y,mo).forEach(dt=>{ if(!ocurrenciaPagada(f.id,iso(dt))) tot+=(+f.monto||0); }); });
   return tot;
 }
 function diaTexto(dt){ const dias=["dom","lun","mar","mié","jue","vie","sáb"]; return `${dias[dt.getDay()]} ${dt.getDate()} de ${MESES[dt.getMonth()]}`; }
@@ -826,11 +833,12 @@ function autoRegistrar(){
       ocurrenciasMes(f,y,mo).forEach(dt=>{
         const occIso=iso(dt);
         if(occIso<=hoy && !ocurrenciaPagada(f.id,occIso) && !(f.skip&&f.skip.includes(occIso))){
-          const mov={id:uid(),tipo:f.tipo==="ingreso"?"ingreso":"gasto",monto:f.monto,categoria:f.categoria||f.nombre,desc:f.nombre,fecha:occIso,fijoId:f.id,auto:true};
-          if(f.metaId){ mov.metaId=f.metaId; mov.metaDelta=+f.monto; }
-          if(f.deudaId){ mov.deudaId=f.deudaId; mov.deudaDelta=+f.monto; }
-          if(f.cuentaId) mov.cuentaId=f.cuentaId;
-          db.movs.push(mov); if(f.metaId) aplicarMeta(mov); if(f.deudaId) aplicarDeuda(mov);
+          if(f.tipo==="traspaso"){ db.movs.push({id:uid(),tipo:"traspaso",monto:f.monto,categoria:"Traspaso",desc:f.nombre,fecha:occIso,fijoId:f.id,auto:true,cuentaId:f.cuentaId,cuentaDestino:f.cuentaDestino}); }
+          else { const mov={id:uid(),tipo:f.tipo==="ingreso"?"ingreso":"gasto",monto:f.monto,categoria:f.categoria||f.nombre,desc:f.nombre,fecha:occIso,fijoId:f.id,auto:true};
+            if(f.metaId){ mov.metaId=f.metaId; mov.metaDelta=+f.monto; }
+            if(f.deudaId){ mov.deudaId=f.deudaId; mov.deudaDelta=+f.monto; }
+            if(f.cuentaId) mov.cuentaId=f.cuentaId;
+            db.movs.push(mov); if(f.metaId) aplicarMeta(mov); if(f.deudaId) aplicarDeuda(mov); }
           changed=true;
         }
       });
@@ -848,7 +856,7 @@ const PRESETS={
   "70/20/10":[{id:"nec",nombre:"Esenciales",pct:70,clase:"necesidad"},{id:"aho",nombre:"Ahorro e inversión",pct:20,clase:"ahorro"},{id:"luj",nombre:"Gustos",pct:10,clase:"lujo"}],
   "6frascos":[{id:"nec",nombre:"Necesidades",pct:55,clase:"necesidad"},{id:"inv",nombre:"Inversión",pct:10,clase:"ahorro"},{id:"alp",nombre:"Ahorro largo plazo",pct:10,clase:"ahorro"},{id:"edu",nombre:"Educación",pct:10,clase:"educacion"},{id:"div",nombre:"Diversión",pct:10,clase:"lujo"},{id:"don",nombre:"Donación",pct:5,clase:"donacion"}]
 };
-function categoriasGasto(){ const s=new Set(); db.movs.forEach(m=>{ if(m.tipo!=="ingreso"&&m.categoria) s.add(m.categoria); }); db.fijos.forEach(f=>{ if(f.tipo!=="ingreso"&&f.categoria) s.add(f.categoria); }); return [...s].sort((a,b)=>a.localeCompare(b)); }
+function categoriasGasto(){ const s=new Set(); db.movs.forEach(m=>{ if(m.tipo!=="ingreso"&&m.tipo!=="traspaso"&&m.categoria) s.add(m.categoria); }); db.fijos.forEach(f=>{ if(f.tipo!=="ingreso"&&f.tipo!=="traspaso"&&f.categoria) s.add(f.categoria); }); return [...s].sort((a,b)=>a.localeCompare(b)); }
 function claseDeCategoria(cat){
   const c=(cat||"").toLowerCase(); const has=(...ws)=>ws.some(w=>c.includes(w));
   if(has("ahorro","inversi","fondo","emergencia","retiro","accion","cripto")) return "ahorro";
@@ -985,6 +993,7 @@ function renderResumen(){
   const ms = movsOfMonth(cur);
   let ing=0, fijos=0; const buckets={};
   ms.forEach(m=>{ const v=+m.monto||0;
+    if(m.tipo==="traspaso") return;
     if(m.tipo==="ingreso"){ ing+=v; return; }
     if(m.fijoId){ fijos+=v; return; }
     const fu=movFuente(m); const key=fu?fu.key:"otros";
@@ -1018,7 +1027,7 @@ function renderResumen(){
 
   // por categoría
   const cat={};
-  ms.forEach(m=>{ if(m.tipo==="ingreso")return; const c=m.categoria||"Sin categoría"; cat[c]=(cat[c]||0)+(+m.monto||0); });
+  ms.forEach(m=>{ if(m.tipo==="ingreso"||m.tipo==="traspaso")return; const c=m.categoria||"Sin categoría"; cat[c]=(cat[c]||0)+(+m.monto||0); });
   const arr=Object.entries(cat).sort((a,b)=>b[1]-a[1]);
   const box=$("#byCat");
   if(!arr.length){ box.innerHTML='<div class="empty" style="padding:16px"><div class="s">Sin gastos este mes</div></div>'; }
@@ -1046,7 +1055,7 @@ function renderMovs(){
   else if(movRango==="rango") ms=db.movs.filter(m=>(!movDesde||(m.fecha&&m.fecha>=movDesde))&&(!movHasta||(m.fecha&&m.fecha<=movHasta)));
   else ms=movsOfMonth(cur).slice();
   if(movFilter==="ingreso") ms = ms.filter(m=>m.tipo==="ingreso");
-  else if(movFilter==="gasto") ms = ms.filter(m=>m.tipo!=="ingreso");
+  else if(movFilter==="gasto") ms = ms.filter(m=>m.tipo!=="ingreso"&&m.tipo!=="traspaso");
   if(movOrigen) ms = ms.filter(m=> movOrigen==="meta" ? !!m.metaId : m.cuentaId===movOrigen);
   if(movSearch){ const q=movSearch.toLowerCase(); ms = ms.filter(m=>((m.categoria||"")+" "+(m.desc||"")).toLowerCase().includes(q)); }
   ms.sort((a,b)=> (b.fecha||"").localeCompare(a.fecha||"") || (b.id>a.id?1:-1));
@@ -1055,7 +1064,7 @@ function renderMovs(){
   let html="", lastDay="";
   ms.forEach(m=>{
     if(m.fecha!==lastDay){ lastDay=m.fecha; html+=`<div class="daygroup">${fechaLarga(m.fecha)}</div>`; }
-    const sign = m.tipo==="ingreso"?"+":"−";
+    const sign = m.tipo==="ingreso"?"+":m.tipo==="traspaso"?"":"−";
     html+=`<div class="mov" data-id="${m.id}">
       <div class="ic" style="background:${tipoSoft(m.tipo)}">${tipoIcon(m.tipo)}</div>
       <div class="mid"><div class="d">${esc(m.categoria||"Sin categoría")}</div>
@@ -1131,7 +1140,7 @@ function renderDayDetail(ds, inf){
   box.querySelectorAll("[data-pay]").forEach(el=>el.onclick=()=>pagarOcurrencia(el.dataset.pay, el.dataset.iso));
 }
 function movCalRow(m){
-  const sign=m.tipo==="ingreso"?"+":"−";
+  const sign=m.tipo==="ingreso"?"+":m.tipo==="traspaso"?"":"−";
   return `<div class="mov" data-mid="${m.id}">
     <div class="ic" style="background:${tipoSoft(m.tipo)}">${tipoIcon(m.tipo)}</div>
     <div class="mid"><div class="d">${esc(m.categoria||"Sin categoría")}</div>
@@ -1140,11 +1149,12 @@ function movCalRow(m){
   </div>`;
 }
 function fijoDueRow(f,ds){
-  const esIng=f.tipo==="ingreso";
+  const esIng=f.tipo==="ingreso", esT=f.tipo==="traspaso";
+  const icon=esT?"🔄":(esIng?"⬆️":"📅"), verbo=esT?"Transferir":(esIng?"Recibir":"Pagar");
   return `<div class="fixrow">
-    <div class="ic" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:${esIng?"var(--income-soft)":"var(--payment-soft)"}">${esIng?"⬆️":"📅"}</div>
+    <div class="ic" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:${esIng?"var(--income-soft)":"var(--payment-soft)"}">${icon}</div>
     <div class="mid"><div class="d">${esc(f.nombre)}</div><div class="s">Programado · ${fmt(f.monto)}</div></div>
-    <button class="btn primary sm" data-pay="${f.id}" data-iso="${ds}">${esIng?"Recibir":"Pagar"}</button>
+    <button class="btn primary sm" data-pay="${f.id}" data-iso="${ds}">${verbo}</button>
   </div>`;
 }
 
@@ -1166,10 +1176,13 @@ function fechaLarga(iso){ if(!iso)return""; const [y,m,d]=iso.split("-").map(Num
   const hoy=todayISO(); if(iso===hoy)return "Hoy"; return `${dias[dt.getDay()]} ${d} de ${MESES[m-1]}`; }
 
 /* ---------- Acciones movimiento ---------- */
-function setCuentaOptions(sel){ $("#fCuenta").innerHTML=cuentaOptionsHtml(sel, newTipo!=="ingreso"); }
+function setCuentaOptions(sel){ $("#fCuenta").innerHTML=cuentaOptionsHtml(sel, newTipo==="gasto"); }
 function toggleCuentaUI(){
-  $("#cuentaLbl").textContent = newTipo==="ingreso" ? "¿A qué cuenta entró?" : "¿De qué cuenta salió?";
-  const esMeta = newTipo!=="ingreso" && $("#fCuenta").value==="meta";
+  const esTras = newTipo==="traspaso";
+  $("#catFld").style.display = esTras?"none":"block";
+  $("#cuentaDestinoFld").style.display = esTras?"block":"none";
+  $("#cuentaLbl").textContent = esTras?"¿De qué cuenta?":(newTipo==="ingreso"?"¿A qué cuenta entró?":"¿De qué cuenta salió?");
+  const esMeta = newTipo==="gasto" && $("#fCuenta").value==="meta";
   $("#metaOrigenFld").style.display = esMeta?"block":"none";
 }
 function openMov(id){
@@ -1179,12 +1192,12 @@ function openMov(id){
     const m=db.movs.find(x=>x.id===id); if(!m)return;
     newTipo=m.tipo; $("#movTitle").textContent="Editar movimiento";
     $("#fMonto").value=m.monto; $("#fCat").value=m.categoria||""; $("#fDesc").value=m.desc||""; $("#fFecha").value=m.fecha;
-    setCuentaOptions(m.metaId?"meta":(m.cuentaId||"")); $("#fMetaOrigen").innerHTML=metaOptionsHtml(m.metaId||"","— Elegir meta —");
+    setCuentaOptions(m.metaId?"meta":(m.cuentaId||"")); $("#fMetaOrigen").innerHTML=metaOptionsHtml(m.metaId||"","— Elegir meta —"); $("#fCuentaDestino").innerHTML=cuentaOptionsHtml(m.cuentaDestino||"",false);
     $("#movDelete").style.display="block";
   }else{
     newTipo="gasto"; $("#movTitle").textContent="Nuevo movimiento";
     $("#fMonto").value=""; $("#fCat").value=""; $("#fDesc").value=""; $("#fFecha").value=todayISO();
-    setCuentaOptions("");
+    setCuentaOptions(""); $("#fCuentaDestino").innerHTML=cuentaOptionsHtml("",false);
     $("#movDelete").style.display="none";
   }
   setTipoSeg(); toggleCuentaUI(); setCatList(newTipo);
@@ -1195,14 +1208,22 @@ function setTipoSeg(){ $$("#tipoSeg button").forEach(b=>{ b.classList.toggle("on
 function saveMov(){
   const monto=parseFloat($("#fMonto").value);
   if(!monto||monto<=0){ toast("Escribe un monto válido"); return; }
-  let cuentaId=null, metaId=null, metaDelta=0;
-  const cv=$("#fCuenta").value;
-  if(cv==="meta"){ if(newTipo!=="ingreso"){ const mid=$("#fMetaOrigen").value; if(mid){ metaId=mid; metaDelta=-monto; } } }
-  else if(cv){ cuentaId=cv; }
-  const data={ tipo:newTipo, monto:monto, categoria:$("#fCat").value.trim(), desc:$("#fDesc").value.trim(), fecha:$("#fFecha").value||todayISO(), cuentaId, metaId, metaDelta };
+  let data;
+  if(newTipo==="traspaso"){
+    const de=$("#fCuenta").value, a=$("#fCuentaDestino").value;
+    if(!de||!a){ toast("Elige las dos cuentas"); return; }
+    if(de===a){ toast("Deben ser cuentas distintas"); return; }
+    data={ tipo:"traspaso", monto, categoria:"Traspaso", desc:$("#fDesc").value.trim(), fecha:$("#fFecha").value||todayISO(), cuentaId:de, cuentaDestino:a, metaId:null, metaDelta:0 };
+  } else {
+    let cuentaId=null, metaId=null, metaDelta=0;
+    const cv=$("#fCuenta").value;
+    if(cv==="meta"){ if(newTipo==="gasto"){ const mid=$("#fMetaOrigen").value; if(mid){ metaId=mid; metaDelta=-monto; } } }
+    else if(cv){ cuentaId=cv; }
+    data={ tipo:newTipo, monto, categoria:$("#fCat").value.trim(), desc:$("#fDesc").value.trim(), fecha:$("#fFecha").value||todayISO(), cuentaId, cuentaDestino:null, metaId, metaDelta };
+  }
   if(editMovId){ revertirMeta(editMovId); const m=db.movs.find(x=>x.id===editMovId); Object.assign(m,data); delete m.medio; aplicarMeta(m); }
   else{ const nuevo={id:uid(),...data}; db.movs.push(nuevo); aplicarMeta(nuevo); }
-  recordarCat(data.tipo, data.categoria);
+  if(newTipo!=="traspaso") recordarCat(data.tipo, data.categoria);
   if(db.presup) automapearEn(db.presup);
   save(); closeOverlays();
   const d=new Date(data.fecha+"T00:00:00"); cur=new Date(d.getFullYear(),d.getMonth(),1);
@@ -1215,13 +1236,14 @@ function delMov(){ if(!editMovId)return;
   db.movs=db.movs.filter(x=>x.id!==editMovId); save(); closeOverlays(); renderAll(); toast("Eliminado"); }
 
 /* ---------- Acciones fijo ---------- */
-function setFixTipoSeg(){ $$("#fixTipoSeg button").forEach(b=>{ b.classList.toggle("on",b.dataset.ft===newFixTipo); b.classList.toggle("gasto",b.dataset.ft==="gasto"); b.classList.toggle("ingreso",b.dataset.ft==="ingreso"); }); }
+function setFixTipoSeg(){ $$("#fixTipoSeg button").forEach(b=>{ b.classList.toggle("on",b.dataset.ft===newFixTipo); b.classList.toggle("gasto",b.dataset.ft==="gasto"); b.classList.toggle("ingreso",b.dataset.ft==="ingreso"); });
+  const esT=newFixTipo==="traspaso"; $("#xCuentaDestinoFld").style.display=esT?"block":"none"; $("#xCuentaLbl").textContent=esT?"De cuenta":"Cuenta (opcional)"; }
 function toggleFrec(){ const q=$("#xFrec").value==="quincenal"; $("#xDia2Fld").style.display=q?"block":"none"; $("#xDiaLbl").textContent=q?"Primer día":"Día de pago"; }
 function openFix(id){
   editFixId=id||null;
   if(id){ const f=db.fijos.find(x=>x.id===id); if(!f)return;
     $("#fixTitle").textContent="Editar fijo";
-    newFixTipo = f.tipo==="ingreso"?"ingreso":"gasto";
+    newFixTipo = f.tipo==="ingreso"?"ingreso":f.tipo==="traspaso"?"traspaso":"gasto";
     $("#xNombre").value=f.nombre; $("#xMonto").value=f.monto;
     $("#xFrec").value=f.frecuencia||"mensual";
     $("#xDia").value=f.dia||""; $("#xDia2").value=f.dia2||"";
@@ -1229,6 +1251,7 @@ function openFix(id){
     $("#xMeta").innerHTML=metaOptionsHtml(f.metaId||"","— Ninguna —");
     $("#xDeuda").innerHTML=deudaOptionsHtml(f.deudaId||"");
     $("#xCuenta").innerHTML=cuentaOptionsHtml(f.cuentaId||"");
+    $("#xCuentaDestino").innerHTML=cuentaOptionsHtml(f.cuentaDestino||"",false);
     $("#fixDelete").style.display="block";
   }else{
     $("#fixTitle").textContent="Nuevo fijo"; newFixTipo="gasto";
@@ -1237,6 +1260,7 @@ function openFix(id){
     $("#xMeta").innerHTML=metaOptionsHtml("","— Ninguna —");
     $("#xDeuda").innerHTML=deudaOptionsHtml("");
     $("#xCuenta").innerHTML=cuentaOptionsHtml("");
+    $("#xCuentaDestino").innerHTML=cuentaOptionsHtml("",false);
     $("#fixDelete").style.display="none";
   }
   setFixTipoSeg(); toggleFrec(); setCatList(newFixTipo); openOverlay("#ovFix");
@@ -1247,11 +1271,13 @@ function saveFix(){
   if(!nombre){ toast("Escribe un nombre"); return; }
   if(!monto||monto<=0){ toast("Monto inválido"); return; }
   if(!dia||dia<1||dia>31){ toast("Día entre 1 y 31"); return; }
-  const data={nombre,monto,tipo:newFixTipo,frecuencia:frec,dia,categoria:$("#xCat").value.trim(),habil:$("#xHabil").checked,metaId:$("#xMeta").value||"",deudaId:$("#xDeuda").value||"",cuentaId:$("#xCuenta").value||"",inicio:$("#xInicio").value||"",hasta:$("#xHasta").value||""};
+  const esT=newFixTipo==="traspaso";
+  if(esT){ const de=$("#xCuenta").value, a=$("#xCuentaDestino").value; if(!de||!a){ toast("Elige las dos cuentas"); return; } if(de===a){ toast("Deben ser cuentas distintas"); return; } }
+  const data={nombre,monto,tipo:newFixTipo,frecuencia:frec,dia,categoria:esT?"Traspaso":$("#xCat").value.trim(),habil:$("#xHabil").checked,metaId:esT?"":$("#xMeta").value||"",deudaId:esT?"":$("#xDeuda").value||"",cuentaId:$("#xCuenta").value||"",cuentaDestino:esT?($("#xCuentaDestino").value||""):"",inicio:$("#xInicio").value||"",hasta:$("#xHasta").value||""};
   if(frec==="quincenal"){ const d2=parseInt($("#xDia2").value); if(!d2||d2<1||d2>31){ toast("Segundo día entre 1 y 31"); return; } data.dia2=d2; }
   if(editFixId){ const f=db.fijos.find(x=>x.id===editFixId); Object.assign(f,data); if(frec!=="quincenal") delete f.dia2; }
   else{ db.fijos.push({id:uid(),desde:monthKey(new Date()),...data}); }
-  recordarCat(newFixTipo, data.categoria);
+  if(!esT) recordarCat(newFixTipo, data.categoria);
   if(db.presup) automapearEn(db.presup);
   save(); autoRegistrar(); closeOverlays(); renderAll(); toast("Guardado ✓");
 }
@@ -1402,7 +1428,10 @@ const FUENTE_COLOR={efectivo:"#16a34a",debito:"var(--accent)",credito:"var(--pay
 function cuentaById(id){ return db.cuentas.find(c=>c.id===id); }
 function saldoCuenta(c){
   let ingr=0, gast=0;
-  db.movs.forEach(m=>{ if(m.cuentaId!==c.id)return; const v=+m.monto||0; if(m.tipo==="ingreso")ingr+=v; else gast+=v; });
+  db.movs.forEach(m=>{ const v=+m.monto||0;
+    if(m.tipo==="traspaso"){ if(m.cuentaId===c.id) gast+=v; if(m.cuentaDestino===c.id) ingr+=v; return; }
+    if(m.cuentaId!==c.id) return;
+    if(m.tipo==="ingreso") ingr+=v; else gast+=v; });
   if(c.tipo==="credito"){ const usado=(+c.saldoInicial||0)+gast-ingr; return {usado, disponible:(+c.cupo||0)-usado}; }
   return {saldo:(+c.saldoInicial||0)+ingr-gast};
 }
@@ -1418,7 +1447,7 @@ function movFuente(m){
   if(m.medio) return {key:m.medio,label:(MEDIOS[m.medio]||m.medio),icon:(MEDIO_ICON[m.medio]||"")};
   return null;
 }
-function fuTag(m){ const f=movFuente(m); return f?` · ${f.icon} ${esc(f.label)}`:""; }
+function fuTag(m){ if(m.tipo==="traspaso"){ const a=cuentaById(m.cuentaId), b=cuentaById(m.cuentaDestino); return ` · ${a?esc(a.nombre):'?'} → ${b?esc(b.nombre):'?'}`; } const f=movFuente(m); return f?` · ${f.icon} ${esc(f.label)}`:""; }
 function renderCuentas(){
   const box=$("#cuentasList"); if(!box)return;
   if(!db.cuentas.length){ box.innerHTML=`<div class="empty" style="padding:12px"><div class="s">Agrega tus cuentas para ver saldos y cupos</div></div>`; return; }
@@ -1498,7 +1527,7 @@ function renderPatrimonio(){
 function tendenciaMeses(n){
   const arr=[]; const base=new Date();
   for(let i=n-1;i>=0;i--){ const d=new Date(base.getFullYear(),base.getMonth()-i,1); const k=monthKey(d);
-    let ing=0,gas=0; db.movs.forEach(m=>{ if(!m.fecha||m.fecha.slice(0,7)!==k)return; const v=+m.monto||0; if(m.tipo==="ingreso")ing+=v; else gas+=v; });
+    let ing=0,gas=0; db.movs.forEach(m=>{ if(!m.fecha||m.fecha.slice(0,7)!==k||m.tipo==="traspaso")return; const v=+m.monto||0; if(m.tipo==="ingreso")ing+=v; else gas+=v; });
     arr.push({et:MESES[d.getMonth()].slice(0,3), ing, gas}); }
   return arr;
 }
