@@ -1426,9 +1426,13 @@ const CUENTA_TIPOS={efectivo:{n:"Efectivo",e:"💵"},debito:{n:"Débito",e:"🏦
 const FUENTE_LABEL={efectivo:"💵 Efectivo",debito:"🏦 Débito",credito:"💳 Crédito / tarjeta",inversion:"📈 Inversión",ahorro:"🐷 Ahorro (metas)",otros:"• Otros / sin cuenta"};
 const FUENTE_COLOR={efectivo:"#16a34a",debito:"var(--accent)",credito:"var(--payment)",inversion:"#9333ea",ahorro:"#db2777",otros:"#94a3b8"};
 function cuentaById(id){ return db.cuentas.find(c=>c.id===id); }
-function saldoCuenta(c){
+function saldoCuenta(c, ref){
+  // Saldo acumulado HASTA el fin del mes visible (ref||cur): al cambiar de mes el valor se actualiza.
+  // En crédito, el "usado" es acumulado, así la deuda se arrastra mes a mes hasta que se abona.
+  const cut = monthKey(ref||cur);
   let ingr=0, gast=0;
   db.movs.forEach(m=>{ const v=+m.monto||0;
+    if(!m.fecha || m.fecha.slice(0,7) > cut) return;   // ignorar lo posterior al mes seleccionado
     if(m.tipo==="traspaso"){ if(m.cuentaId===c.id) gast+=v; if(m.cuentaDestino===c.id) ingr+=v; return; }
     if(m.cuentaId!==c.id) return;
     if(m.tipo==="ingreso") ingr+=v; else gast+=v; });
