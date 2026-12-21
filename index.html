@@ -1203,6 +1203,19 @@ function openMov(id){
   setTipoSeg(); toggleCuentaUI(); setCatList(newTipo);
   openOverlay("#ovMov"); setTimeout(()=>$("#fMonto").focus(),250);
 }
+function pagarTarjeta(cardId){
+  const card=cuentaById(cardId); if(!card)return;
+  editMovId=null; newTipo="traspaso";
+  $("#movTitle").textContent="Pagar "+card.nombre;
+  $("#fMonto").value=""; $("#fCat").value="Traspaso"; $("#fDesc").value="Pago "+card.nombre; $("#fFecha").value=todayISO();
+  $("#fMetaOrigen").innerHTML=metaOptionsHtml("","— Elegir meta —");
+  const origen=(db.cuentas.find(c=>c.id!==cardId && (c.tipo==="debito"||c.tipo==="efectivo"))||{}).id||"";
+  setCuentaOptions(origen);                                   // ¿De qué cuenta? (origen = débito/efectivo)
+  $("#fCuentaDestino").innerHTML=cuentaOptionsHtml(cardId,false); // ¿A qué cuenta? = la tarjeta
+  $("#movDelete").style.display="none";
+  setTipoSeg(); toggleCuentaUI(); setCatList(newTipo);
+  openOverlay("#ovMov"); setTimeout(()=>$("#fMonto").focus(),250);
+}
 function setTipoSeg(){ $$("#tipoSeg button").forEach(b=>{ b.classList.toggle("on",b.dataset.t===newTipo);
   b.classList.toggle("ingreso",b.dataset.t==="ingreso"); b.classList.toggle("gasto",b.dataset.t==="gasto"); b.classList.toggle("pago",b.dataset.t==="pago"); }); }
 function saveMov(){
@@ -1466,9 +1479,11 @@ function renderCuentas(){
       <div class="ic" style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:${col};color:#fff">${t.e}</div>
       <div class="mid"><div class="d">${esc(c.nombre)}</div><div class="s">${sub}</div></div>
       <div style="text-align:right;margin-right:4px"><div style="font-weight:700;color:${(c.tipo!=='credito'&&s.saldo<0)?'var(--expense)':'var(--ink)'}">${valor}</div>${badge}</div>
+      ${c.tipo==="credito"?`<button class="iconbtn" style="background:var(--bg);color:var(--ink);width:auto;padding:0 10px;height:32px;flex:none;font-size:13px;font-weight:600" data-cpay="${c.id}" title="Pagar con un traspaso desde otra cuenta">Pagar</button>`:""}
       <button class="iconbtn" style="background:var(--bg);color:var(--ink);width:32px;height:32px;flex:none" data-cedit="${c.id}">✏️</button>
     </div>`;
   }).join("");
+  box.querySelectorAll("[data-cpay]").forEach(el=>el.onclick=()=>pagarTarjeta(el.dataset.cpay));
   box.querySelectorAll("[data-cedit]").forEach(el=>el.onclick=()=>openCuenta(el.dataset.cedit));
 }
 function toggleCuTipo(){
